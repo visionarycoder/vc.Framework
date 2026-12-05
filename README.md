@@ -17,6 +17,8 @@ vc.Framework integrates three independently maintained repositories into one app
 2. Run the [integration smoke test](docs/smoke-testing.md) and verify the source CLI.
 3. Use the [suite commands](docs/operations.md) to initialize and validate the repository. Keep suite design, operational records and qualification evidence with the suite.
 
+[Exercise the development harness](docs/development-qualification.md) before dispatch. Review blocked cases separately from execution errors. Application deployment and user acceptance remain separate decisions.
+
 Each upstream repository releases independently. This repository pins and tests a combination of upstream commits. Advance the pins in a pull request and run the same integration check against the candidate combination. A passing framework fixture establishes interoperability for the scenarios it exercises. Each deployed suite qualifies its own runtime and validates its own application journeys.
 
 Gamer is the designated implementing suite. Application design and implementation begin after the framework baseline is established.

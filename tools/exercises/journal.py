@@ -1,0 +1,331 @@
+"""Disposable exercises through the pinned Scribe, portable checker and runtime."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from common import ag, gov, delivery, check, command
+
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+class Journal:
+    identity = ("orders", "decision/launch@1")
+    states = ("Requested", "Defined", "Assigned", "In Progress", "Ready for Review", "Accepted", "Completed")
+
+    def __init__(self, home):
+        self.db = Path(home) / "delivery.db"
+        self.evidence = self.db.parent / "evidence"
+        self.evidence.mkdir()
+        for source in ("project-delivery/scope.json", "project-delivery/delivery.json",
+                       "logical-software-integrity/change-set.lsi.json"):
+            path = gov / "templates" / source
+            (self.evidence / path.name).write_bytes(path.read_bytes())
+        self.call("init", *self.identity)
+        self.call("activate", *self.identity, 0)
+
+    def call(self, action, *args, reject=None):
+        proc = subprocess.run(["dotnet", delivery, action, self.db, *map(str, args)],
+                              capture_output=True, text=True, timeout=30)
+        if reject is not None:
+            check(proc.returncode == 1 and reject in proc.stderr, f"Expected {reject}: {proc.stderr} {proc.stdout}")
+            return proc.stderr.strip()
+        check(proc.returncode == 0, proc.stderr)
+        return json.loads(proc.stdout) if proc.stdout.strip() else None
+
+    def advance(self, item, revision, target, *, reject=None, omit=None, execution="run1",
+                candidate="build@1", kind="contract", dependencies=None, worker=False,
+                generation=1, request=None, held=False):
+        change = dict(Item=item, Kind=kind, Target=target, Expected=revision,
+                      RequestId=request or f"{item}-{revision}", Actor="developer" if worker else "manager",
+                      Execution=execution, Generation=f"pm@{generation}", Dependencies=dependencies or {})
+        keys = ("observation request scope criteria owners assignment reviewerList dependencies plan authority "
+                "diff lineage approvals independentVerification reconciliation resolution revocation reason "
+                "invalidation planned publication lsi integrated")
+        receipts = {key: key + "@1" for key in keys.split()}
+        receipts.update(candidate=candidate, generation=change["Generation"])
+        receipts.pop(omit, None)
+        with TemporaryDirectory(dir=self.db.parent) as tmp:
+            action, control = Path(tmp) / "request.json", Path(tmp) / "control.json"
+            action.write_bytes(json.dumps(change).encode())
+            control.write_bytes(json.dumps(dict(Suite=self.identity[0], Launch=self.identity[1],
+                Generation=change["Generation"], Manager="manager", Item=item, Kind=kind, Worker="developer",
+                Execution=execution, RequestHash=digest(action), Held=held, Receipts=receipts,
+                Digests={p.name: digest(p) for p in self.evidence.iterdir()})).encode())
+            return self.call("advance", action, control, self.evidence, reject=reject)
+
+    def progress(self, item, count, **kwargs):
+        for rev, state in enumerate(self.states[:count]):
+            result = self.advance(item, rev, state, worker=rev in (3, 4), **kwargs)
+        return result
+
+
+def publish(j, expected):
+    """Persist the pending record to a disposable destination, then acknowledge its actual digest."""
+    next_record = j.call("next")
+    check(next_record == expected, "Publication order changed")
+    view = j.db.parent / (next_record["Address"].replace("/", "-") + ".json")
+    view.write_bytes(next_record["Content"].encode())
+    key, revision = next_record["RequestId"], str(next_record["Revision"])
+    check(digest(view) == next_record["Sha256"], "View digest mismatch")
+    for _ in range(2):
+        j.call("confirm-at", key, revision, digest(view))
+    check(j.call("publication-revision", key) == revision, "Missing confirmation")
+    return dict(request=key, revision=revision, sha256=digest(view))
+
+
+def work(n, j):
+    if n == 46:
+        return dependency(j)
+    if n == 30:
+        return upstream(j)
+    for name in ("bootstrap", "bootstrap/ontology", "bootstrap/discovery"):
+        j.call("confirm", name)
+    if n == 45:
+        def attempt(name):
+            try:
+                return j.advance("status", 0, "Requested", request=name)
+            except ValueError as error:
+                check(any(x in str(error) for x in ("Stale work item", "Record revision changed")), str(error))
+                return str(error)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(attempt, ("a", "b")))
+        winner, = [r for r in results if isinstance(r, dict)]
+        request = winner["RequestId"].split("/")[-1]
+        conflicts = [r for r in results if isinstance(r, str)]
+    else:
+        request = "status-first"
+        j.advance("status", 0, "Requested", request=request)
+        conflicts = []
+    # Each call opens an independent adapter process. Recover the unacknowledged receipt.
+    current = j.call("read", "work/status")
+    check(j.call("next") == current and j.call("history", "work/status") == [current], "Expected one mutation")
+    if n in (20, 45, 51):
+        conflicts.append(j.advance("status", 0, "Defined", request="other", reject="Stale work item"))
+    if n in (45, 51):
+        conflicts.append(j.advance("status", 0, "Defined", request=request, reject="Request ID conflict"))
+    check(j.advance("status", 0, "Requested", request=request) == current, "Retry returned a different receipt")
+    records = [current]
+    if n in (22, 45, 51):
+        if n == 22:
+            check(j.call("activate", *j.identity, 1) == 2, "Replacement failed")
+            conflicts.append(j.advance("status", 1, "Defined", reject="Obsolete"))
+        records.append(j.advance("status", 1, "Defined", generation=2 if n == 22 else 1))
+        conflicts.append(j.call("confirm", records[1]["RequestId"], reject="out-of-order"))
+    check(j.call("history", "work/status") == records, "Unexpected committed history")
+    check(j.call("publication-revision", current["RequestId"]) is None, "Premature publication")
+    views = [publish(j, row) for row in records]
+    check(j.call("next") is None and j.call("read", "work/status") == records[-1], "Incorrect projection")
+    result = dict(confirmed=views, conflicts=conflicts)
+    if n == 22:
+        result["gaps"] = ["Lost receipt simulated by discarding it. No mid-commit process kill or durable input queue."]
+    if n in (19, 20, 51):
+        result["projection"] = status(n, current)
+    if n == 51:
+        result["gaps"] = ["Delivery outbox verified. Cross-store agent context and mailbox crash recovery unverified."]
+    return result
+
+
+def status(n, receipt):
+    from lifecycle import trial
+    name = "docs/plan/status.md"
+    owner = "sa" if n == 51 else "pm"
+    with trial(documents={"agent/" + owner: [name]}) as call:
+        if n == 51:
+            call("send", "pm", id="event", to="agent/sa", message="record")
+            job = call("receive", "sa")
+        data = f"{receipt['RequestId']} revision {receipt['Revision']} Requested"
+        call("propose", owner, id="initial", path=name, content=data, expected=None)
+        output = call("publish", "scribe", id="initial")
+        if n == 20:
+            call("propose", owner, id="different", path=name, content="changed", expected=None)
+            reason = call("publish", "scribe", denied=True, id="different")
+            check(reason == "destination revision changed", reason)
+            output["conflict"] = reason
+        if n == 51:
+            call("restart")
+            call("ack", "sa", denied=True, id="event", lease=job["lease"], result="lost")
+            call("retry", "pm", id="event", reconciliation="read-back")
+            job = call("receive", "sa")
+        check(call("publish", "scribe", id="initial") == {"sha256": output["sha256"]}, "View retry changed")
+        check(digest(call.suite / name) == output["sha256"] == sha256(data.encode()).hexdigest(), "Wrong view")
+        if n == 51:
+            call("ack", "sa", id="event", lease=job["lease"], result=output["sha256"])
+            output["replay"] = call("send", "pm", id="event", to="agent/sa", message="record")
+            check(output["replay"]["state"] == "completed" and call("receive", "sa") is None, "Duplicate outcome")
+            call("send", "pm", denied=True, id="event", to="agent/sa", message="changed")
+        return output
+
+
+def dependency(j):
+    j.progress("api", 7)
+    old = dict(kind="service", dependencies={"api": 7})
+    j.progress("consumer", 3, **old)
+    j.advance("api", 7, "Blocked")
+    denied = [j.advance("consumer", 3, "In Progress", worker=True, reject="stale dependency", **old)]
+    j.advance("consumer", 3, "Blocked", **old)
+    denied.append(j.advance("consumer", 4, "In Progress", worker=True, reject="unavailable", **old))
+    for i in range(1, 7):
+        j.advance("api", 7 + i, j.states[i], worker=i in (3, 4), execution="new")
+    fresh = dict(kind="service", dependencies={"api": 14})
+    j.advance("consumer", 4, "Defined", **fresh)
+    denied.append(j.advance("consumer", 5, "Assigned", reject="Retired execution", **fresh))
+    renewed = dict(**fresh, execution="new")
+    j.advance("consumer", 5, "Assigned", **renewed)
+    denied.append(j.advance("consumer", 6, "In Progress", worker=True, reject="Reconcile", **fresh))
+    j.advance("consumer", 6, "In Progress", worker=True, **renewed)
+    j.advance("consumer", 7, "Ready for Review", worker=True, **renewed)
+    denied.append(j.advance("consumer", 8, "Accepted", candidate="changed@2", reject="Changed candidate", **renewed))
+    denied.append(j.advance("consumer", 8, "Accepted", omit="independentVerification",
+                            reject="independentVerification", **renewed))
+    j.advance("consumer", 8, "Accepted", **renewed)
+    receipt = j.advance("consumer", 9, "Completed", **renewed)
+    return dict(denied=denied, completed=receipt["Revision"], digest=receipt["Sha256"],
+                gaps=["The adapter checks receipt references. External reviewer identity requires independent observation."])
+
+
+def upstream(j):
+    from lifecycle import trial
+    entries = [j.progress(name, 1, kind="operations") for name in ("surface", "debt")]
+    for row in entries:
+        check(j.call("read", row["Address"]) == row, "Source hidden by publication delay")
+    for name in ("bootstrap", "bootstrap/ontology", "bootstrap/discovery"):
+        j.call("confirm", name)
+    views = [publish(j, row) for row in entries]
+    refused = {}
+    with trial() as call:
+        for folder in (gov, ag, (ag.parent / "ifx").resolve()):
+            target = call.suite.parent / folder.name / "README.md"
+            target.parent.mkdir(exist_ok=True)
+            target.write_bytes((folder / "README.md").read_bytes())
+            before = digest(target)
+            reason = call("propose", "sa", denied=True, id=folder.name, path="../" + folder.name + "/README.md",
+                          content="replace", expected=before)
+            check(digest(target) == before, "Upstream changed")
+            refused[folder.name] = dict(reason=reason, unchanged=before)
+    return dict(views=views, refused=refused, gaps=[
+        "Only Scribe proposal rejection exercised. Direct worker OS rights and independent denial logging unverified."])
+
+
+def portable(n, home):
+    sys.path[:0] = [str(ag), str(ag / "tests")]
+    from test_portable_records import PortableRecordsTests, A, B, C, D, ROOT, check as inspect
+    f = PortableRecordsTests()
+    f.setUp()
+    try:
+        if n == 52:
+            other = home / "second"
+            f.git("worktree", "add", "-q", "-b", "other-proposal", str(other))
+            first = f.repo
+            for path, key in ((first, C), (other, D)):
+                f.repo = path
+                f.write("proposals/" + key + ".json", proposalId=key, address="agent/sa",
+                        authorRef="user@" + key, expectedRevision=0, proposalType="proposal",
+                        payload={"proposal": key}, artifactRefs=[])
+                f.commit()
+            f.repo = first
+            f.git("merge", "--no-edit", "other-proposal")
+            f.event(A)
+            base = f.commit()
+            plan = inspect(first, "orders", base, f.base)
+            check(plan["proposals"] == [C, D] and len(plan["events"]) == 1, "Proposal loss")
+            errors = []
+            for fail, expected in (("fork", "fork"), ("tamper", "Immutable"), ("stale", "Checkpoint"),
+                                   ("private", "Forbidden tracked")):
+                if fail == "fork":
+                    f.event(B)
+                elif fail == "tamper":
+                    f.event(A, payload={"modified": True})
+                elif fail == "stale":
+                    f.write("checkpoints/" + B + ".json", checkpointId=B, artifactRefs=[],
+                            heads=[dict(address="agent/sa", eventId=A, sequence=1, sha256="0"*64)])
+                else:
+                    private = first / ".agentic/local/runtime.db"
+                    private.parent.mkdir()
+                    private.write_bytes(b"SQLite format 3\x00")
+                try:
+                    inspect(first, "orders", f.commit(), base)
+                except ValueError as error:
+                    check(expected in str(error), str(error))
+                    errors.append(str(error))
+                else:
+                    raise ValueError("Accepted " + fail)
+                # Restore only this newly created disposable fixture between negative cases.
+                f.git("restore", "--source", base, "--staged", "--worktree", ".")
+            return dict(revision=base, preserved=plan["proposals"], rejected=errors,
+                        gaps=["Portable checker validates structure only. Owner disposition and authority unresolved."])
+
+        artifact = f.repo / "design.md"
+        ref = dict(address="artifact/design", revision="design@1", sha256=sha256(b"design").hexdigest())
+        original = f.event(A, artifactRefs=[ref])
+        missing = inspect(f.repo, "orders", f.commit(), f.base)
+        check(not artifact.exists() and len(missing["events"]) == 1, "Unexpected artifact")
+        artifact.write_bytes(b"design")
+        fresh = home / "new-host"
+        revision = f.commit()
+        command("git", "clone", "--quiet", "--no-local", f.repo, fresh)
+        plan = inspect(fresh, "orders", revision, f.base)
+        check(digest(fresh / "design.md") == ref["sha256"], "Changed artifact on restore")
+        path, db = home / "plan.json", home / "projection.db"
+        path.write_bytes(json.dumps(plan).encode())
+        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path))
+        row = json.loads(command("dotnet", delivery, "read", db, "agent/sa"))
+        check(row["Sha256"] == original and row["Revision"] == 1, "Projection differs from Git")
+        command("dotnet", delivery, "activate", db, "orders", "decision/launch@1", "0", ok=False)
+        return dict(replayed=original, revision=revision, missingArtifactAccepted=missing["revision"],
+                    gaps=["Missing artifact accepted by structural checker. Deployment must resolve the artifact.",
+                          "Former-host revocation, pending-effect reconciliation and disconnected authority unproven."])
+    finally:
+        f.doCleanups()
+
+
+def authority(home):
+    from lifecycle import trial
+    with trial() as call:
+        suite = call.suite
+        command("git", "init", "-q", cwd=suite)
+        command("git", "add", ".", cwd=suite)
+        command("git", "-c", "user.email=trial@example.invalid", "-c", "user.name=Trial",
+                "commit", "-qm", "trial", cwd=suite)
+        command("git", "worktree", "add", "--detach", str(home / "second"), cwd=suite)
+        # Try to bind the same disposable suite to a second protected store.
+        grant = json.loads((call.home / "grant.json").read_bytes())
+        token = uuid4().hex
+        grant["operators"]["agent/ceo"] = sha256(token.encode()).hexdigest()
+        (home / "grant.json").write_bytes(json.dumps(grant).encode())
+        proc = subprocess.run([sys.executable, ag / "runtime/host.py", "init", "--suite", suite],
+                              env=dict(os.environ, VC_RUNTIME_HOME=str(home), VC_RUNTIME_TOKEN=token),
+                              text=True, capture_output=True, timeout=30)
+        check(proc.returncode in (0, 1) and not proc.stderr, "Unexpected duplicate authority response")
+        duplicate = json.loads(proc.stdout)
+        directory = suite / ".agentic/shared/agents/stranger"
+        directory.mkdir(parents=True)
+        (directory / "manifest.json").write_text('{"address":"agent/stranger"}')
+        initial = call("status")["agents"]
+        rejected = {}
+        for address in ("agent/stranger", "agent/../sa", "other/agent/sa"):
+            rejected[address] = call("send", "pm", denied=True, id="foreign", to=address, message="trial")
+        check(initial == call("status")["agents"] and "agent/stranger" not in initial, "Forged registration")
+        call("send", "pm", id="local", to="agent/sa", message="trial")
+        check(call("receive", "sa")["id"] == "local", "Mailbox mismatch")
+        check(call("receive", "sa") is None, "Duplicate delivery")
+        return dict(rejected=rejected, secondStore=duplicate.get("state", duplicate.get("error")),
+                    generation=call("status")["generation"], gaps=[
+            "One machine and two worktrees. Cross-host authentication and single-authority enforcement unproven."])
+
+
+def run(n):
+    with TemporaryDirectory() as tmp:
+        home = Path(tmp).resolve()
+        if n in (52, 53):
+            return portable(n, home)
+        if n == 50:
+            return authority(home)
+        return work(n, Journal(home))

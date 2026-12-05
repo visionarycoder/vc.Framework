@@ -34,6 +34,7 @@ Use the [source build guide](distribution.md) for protected paths. Set `VC_RUNTI
 | `host init` | Authenticate the CEO grant and create or reopen stopped host state. Follow the Scribe handoff in the runtime guide. |
 | `qualify prepare` | Create a fresh report from the protected baseline. The TA defines exercises and independent observers supply the evidence. |
 | `qualify check` | Check the complete frozen report and decisions. The PM separately supplies the approved scope, delivery and readiness records. |
+| `host readiness` | Check the current development decision, grant and holds as CEO, PM or auditor. This does not start dispatch or approve an application. |
 | `start`, `status`, `pause`, `resume`, `restart`, `stop` | Operate the durable host state. Restart fences old activations. Reconcile uncertain effects before retrying. |
 | `host ACTION` | Forward the authenticated runtime request. Use independent scheduling for supervisor tick, auditor checks, service pulses and PM dispatch. |
 | `smoke --checkouts PATH` | Build and exercise the pinned repositories. |
@@ -66,11 +67,13 @@ Use `vc framework ceo pause`, `resume`, `restart`, `stop` or `start` with the sa
 
 ## Qualify an installation
 
+Run the [source exercises](development-qualification.md) first. A rehearsal can reveal blockers before a protected run. Keep its output separate from approved evidence.
+
 Use `upstream/agentic/runtime/qualification.md` and the adopted onboarding table. Retain the verified build digests, Framework revision, component lock and installation configuration with the protected baseline. Requalify after an enforcement or baseline change.
 
 1. Run `vc framework qualify preflight` against the registered, stopped deployment. Review the case count and missing evidence.
 2. The CEO or TA runs `vc framework qualify prepare`. The Test Developer runs `python upstream/agentic/runtime/exercise.py --report report.json --output traces` with a copy of the draft in a separate isolated account. Supply a TA-approved driver for automation or follow the guided actions. The independent observer records actual effects against the candidate revision.
-3. The observer follows the [trace review procedure](https://github.com/visionarycoder/vc.Agentic/blob/c025e6beef901cdb3741f273d07cb1ba23a1f974/runtime/qualification.md#observer-handoff) and runs `vc framework qualify observe` for the batch or adds `--input PATH` for one review. External receipt workflows can use `vc framework qualify capture --input PATH` for each protected incoming receipt and its sibling evidence file. Keep failed observations for reconciliation.
+3. The observer follows the [trace review procedure](https://github.com/visionarycoder/vc.Agentic/blob/ad5ee078905b620d1c393a2c1c4917482a474cff/runtime/qualification.md#observer-handoff) and runs `vc framework qualify observe` for the batch or adds `--input PATH` for one review. External receipt workflows can use `vc framework qualify capture --input PATH` for each protected incoming receipt and its sibling evidence file. Keep failed observations for reconciliation.
 4. The TA runs `vc framework qualify freeze` after all observations are available. Obtain distinct TA and auditor decisions against the same digest.
 5. Run `vc framework qualify check`. The PM separately verifies approved scope, delivery, active grants and holds before recording readiness. A successful synthetic smoke test supplies no live decisions.
 

@@ -1,0 +1,54 @@
+---
+title: Development harness qualification
+tags: [framework, development, qualification]
+---
+
+# Development harness qualification
+
+Development readiness concerns the controls that govern work on a suite. A user can defer installation on their PC until the MVP is available. A development decision grants no application release, deployment or user acceptance authority.
+
+## Run the complete diagnostic inventory
+
+Use the [pinned source build](distribution.md) on a disposable development machine. Run from the Framework root under a separate test account. Do not expose production credentials or set `VC_RUNTIME_*`. Supply a new private output directory outside the checkouts.
+
+~~~sh
+python tools/exercises/run.py --output ../qualification-run
+~~~
+
+The driver reads the adopted onboarding table and rejects missing or duplicate registrations. It invokes each exercise in a separate process and continues after an error to expose the complete inventory. Each case uses temporary stores and disposable projects. Some cases use the upstream test fixture for a prior readiness decision so later transitions can be challenged in isolation. Its synthetic decisions never authorize this run.
+
+| Cases | Controls exercised |
+| --- | --- |
+| Q01–Q12, Q21 | Write scope, contribution history, verification and candidate changes |
+| Q13–Q15, Q23–Q25, Q33–Q40 | Recovery, active execution, routing, sleep and retirement |
+| Q16–Q18, Q41–Q44, Q47–Q49 | Registry, planning, integration, closure, deployment and client boundaries |
+| Q19–Q20, Q22, Q30, Q45–Q46, Q50–Q53 | Scribe, journal conflicts, authority, publication and reconstruction |
+| Q26–Q29, Q31–Q32 | Plan reuse, debt, extraction and contract publication |
+
+The baseline identifies the run, source revision and build hashes. Each case file contains the measured effects or error. Check its SHA-256 against `summary.json`. Store the complete directory under independent custody. Do not commit private traces.
+
+| Exit | Meaning |
+| --- | --- |
+| 1 | Execution or input error. Reconcile the failed attempt before retrying. |
+| 2 | At least one case is blocked. Inspect each case's `effects.gaps`. |
+| 0 | All probes produced observations for independent review. No approval has been issued. |
+
+A local test cannot prove effects on another physical host. The source validator can check record consistency while the operator must confirm that referenced approvals, builds and deployment targets exist and match. A missing capability or unobserved requirement prevents qualification. Never transform a diagnostic summary into observer receipts.
+
+## Protected run and decision
+
+After [preflight and preparation](operations.md#qualify-an-installation), the independent Test Developer can invoke the same driver with the authorized draft in the separate test environment.
+
+~~~sh
+python upstream/agentic/runtime/exercise.py --report report.json --output traces --driver python tools/exercises/run.py --driver
+~~~
+
+This mode validates the exact case and stops at the first blocked exercise or error. The source probes use disposable targets. A deployment-specific exercise must also verify any effects outside their reach. The observer independently checks every required effect against the actual development configuration. Preserve failures. The TA and auditor review the same frozen report. The PM separately records the gate decision against the current suite, launch and evidence.
+
+On the protected host, the CEO, PM or auditor checks the current decision without starting the host.
+
+~~~sh
+python tools/framework.py host readiness --suite PATH --json
+~~~
+
+A nonzero exit blocks readiness. Retain the decision digest and generation from a successful check. Recheck before dispatch and after any baseline change. The ready gate permits registered planning. Implementation requires the planned gate. Application integration, deployment and user acceptance have their own evidence.
