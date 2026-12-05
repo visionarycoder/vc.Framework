@@ -188,13 +188,71 @@ def adopt(args, root):
             "framework": revision(), "changes": changes}
 
 
+def overview(data):
+    # Escape control characters in all actor-supplied text before writing to a terminal.
+    def safe(value):
+        return json.dumps(value)[1:-1] if isinstance(value, str) else json.dumps(value)
+    print(f"{data['state'].upper()}  generation {data['generation']}")
+    print("  ".join(f"{key} {data[key]}" for key in ("queued", "running", "blocked", "completed")))
+    if data.get("hold"):
+        print("HOLD", safe(data["hold"]))
+    for item in data["jobs"]:
+        if item["state"] != "completed":
+            print(item["state"], safe(item["id"]), safe(item["to"]), safe(item.get("reason", "")))
+    for item in data["decisions"]:
+        print("ANSWERED" if "answer" in item else "OPEN", safe(item["id"]), safe(item["actor"]),
+              safe(item["question"]), safe(item.get("answer", "")))
+
+
+def runtime(args, root):
+    command = args.command
+    script, action = "host", args.action or command
+    if command == "ceo":
+        action = args.action or "overview"
+        require(action in (*HOST, "overview", "decide", "escalate"), "Unsupported CEO action")
+    if command == "qualify":
+        action = args.action or "check"
+        script = "inspection" if action in ("preflight", "capture", "freeze") else "qualify"
+    if command in ("provision", "serve"):
+        script = "service"
+    require(action != "host", "Supply a host action")
+    if action not in ("audit", "hold", "tick", "stop", "pause", "status", "overview", "escalate", "decide"):
+        adopt(args, root)
+    agentic = ROOT / "agentic"
+    if not agentic.exists():
+        agentic = ROOT / "upstream/agentic"
+        pin = manifest((ROOT / LOCK).read_bytes())["repositories"]["agentic"]["revision"]
+        require(agentic.is_dir() and subprocess.check_output(
+            ["git", "-C", agentic, "rev-parse", "HEAD"], text=True).strip() == pin,
+            "Install the runtime bundle or supply the pinned upstream/agentic checkout")
+        require(not subprocess.check_output(
+            ["git", "-C", agentic, "status", "--porcelain"]), "Dirty runtime checkout")
+    cmd = [sys.executable, "-E", "-s", agentic / "runtime" / (script + ".py"), action, "--suite", root]
+    if args.role:
+        cmd.extend(["--role", args.role])
+    if args.once:
+        cmd.append("--once")
+    if args.input:
+        cmd.extend(["--input", args.input])
+    if command == "ceo" and action == "overview" and not args.json:
+        result = subprocess.run(cmd, stdout=subprocess.PIPE)
+        if result.returncode:
+            sys.stdout.buffer.write(result.stdout)
+        else:
+            overview(json.loads(result.stdout))
+        return result.returncode
+    return subprocess.call(cmd)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="vc framework", description=__doc__)
-    parser.add_argument("command", choices=("init", "doctor", "validate", "upgrade", "host", "qualify", "smoke", *HOST))
+    parser.add_argument("command", choices=("init", "doctor", "validate", "upgrade", "host", "provision", "serve", "ceo", "qualify", "smoke", *HOST))
     parser.add_argument("action", nargs="?")
     parser.add_argument("--suite", type=Path, default=Path.cwd())
     parser.add_argument("--name")
     parser.add_argument("--input", type=Path)
+    parser.add_argument("--role", choices=("pm", "auditor", "supervisor"), help="Authenticated service role")
+    parser.add_argument("--once", action="store_true", help="Run a single service cycle")
     parser.add_argument("--checkouts", type=Path)
     parser.add_argument("--application", type=Path, help="Explicit executable for a disposable application smoke test")
     parser.add_argument("--apply", action="store_true")
@@ -206,8 +264,9 @@ def main():
     command = args.command
     try:
         require(sys.version_info >= (3, 10), "Requires Python 3.10+")
-        require(not args.action or command in ("host", "qualify"), "Unexpected action")
+        require(not args.action or command in ("host", "ceo", "qualify"), "Unexpected action")
         require(not args.apply or command == "upgrade", "--apply requires upgrade")
+        require(not (args.role or args.once) or command == "serve", "Service options require serve")
         if command == "doctor":
             result = {x: shutil.which(x) for x in ("git", "dotnet", "pwsh")}
             result.update(python=sys.version.split()[0], bundle=str(ROOT), revision=revision())
@@ -228,25 +287,7 @@ def main():
             require(run.returncode == 0, "Smoke failed")
             result = {"smoke": "passed"}
         else:
-            if command not in ("stop", "pause", "status") and not (
-                    command == "host" and args.action in ("audit", "hold", "tick", "stop", "pause", "status")):
-                adopt(args, root)
-            agentic = ROOT / "agentic"
-            if not agentic.exists():
-                agentic = ROOT / "upstream/agentic"
-                pin = manifest((ROOT / LOCK).read_bytes())["repositories"]["agentic"]["revision"]
-                require(agentic.is_dir() and subprocess.check_output(
-                    ["git", "-C", agentic, "rev-parse", "HEAD"], text=True).strip() == pin,
-                    "Install the runtime bundle or supply the pinned upstream/agentic checkout")
-                require(not subprocess.check_output(
-                    ["git", "-C", agentic, "status", "--porcelain"]), "Dirty runtime checkout")
-            script = "qualify" if command == "qualify" else "host"
-            action = args.action or ("check" if command == "qualify" else command)
-            require(action != "host", "Supply a host action")
-            cmd = [sys.executable, "-E", "-s", agentic / "runtime" / (script + ".py"), action, "--suite", root]
-            if args.input:
-                cmd.extend(["--input", args.input])
-            return subprocess.call(cmd)
+            return runtime(args, root)
         print(json.dumps(result, indent=None if args.json else 2))
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:

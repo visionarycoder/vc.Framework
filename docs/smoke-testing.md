@@ -10,7 +10,7 @@ From the framework checkout:
 python tools/smoke.py --checkouts <common-checkout-directory>
 ```
 
-The command verifies the pins, builds the Governance validator and Ifx runtime, builds the Agentic delivery adapter against those binaries, and runs Agentic's cross-repository fixture in a disposable environment. It returns nonzero on a pin mismatch, build failure, or fixture failure. The fixture exercises durable PM generation checks, work transitions, receipts, and publication behavior. A second fixture exercises the runtime and real delivery validator against synthetic qualification records, including refusal when required evidence is missing. Neither fixture qualifies a deployed suite.
+The command verifies the pins, builds the Governance validator and Ifx runtime, builds the Agentic delivery adapter against those binaries, and runs Agentic's cross-repository fixture in a disposable environment. It returns nonzero on a pin mismatch, build failure, or fixture failure. The fixture exercises durable PM generation checks, work transitions, receipts, and publication behavior. A second fixture provisions an isolated host, tests the delivery validator against synthetic qualification records and dispatches a single approved planning assignment through a local HTTP test provider. It checks that implementation is refused until planned and that missing evidence blocks restart. Neither fixture qualifies a deployed suite.
 
 GitHub Actions runs the same command. When component repositories require authentication, set the `FRAMEWORK_READ_TOKEN` repository secret to a credential with read access to the pinned repositories. Public components can be checked out with the default workflow token.
 

@@ -28,6 +28,9 @@ Use the [installed host guide](distribution.md) for protected paths. Set `VC_RUN
 | Command after `vc framework` | Behavior |
 | --- | --- |
 | `doctor` | Report Python, Git, .NET and PowerShell locations, distribution revision and existing adoption errors. PowerShell is needed for source builds. |
+| `provision` | Generate the grant from authorized launch roles and initialize a stopped host. |
+| `serve --role pm` | Schedule eligible work. Use separate auditor and supervisor processes. |
+| `ceo` | Show progress, holds and decisions. Use `--json` for automation. |
 | `host init` | Authenticate the CEO grant and create or reopen stopped host state. Follow the Scribe handoff in the runtime guide. |
 | `qualify prepare` | Create a fresh report from the protected baseline. The TA defines exercises and independent observers supply the evidence. |
 | `qualify check` | Check the complete frozen report and decisions. The PM separately supplies the approved scope, delivery and readiness records. |
@@ -37,7 +40,39 @@ Use the [installed host guide](distribution.md) for protected paths. Set `VC_RUN
 | `smoke --application PATH` | Run an explicitly selected trusted smoke executable with the suite as working directory in a disposable test environment. Use a clean account without production credentials. |
 | `upgrade` | Preview a candidate baseline without changing the suite. |
 
-Exit 0 indicates command success. Invalid requests or failed checks return nonzero. Use `--json` for compact results. Invocation syntax errors go to standard error. Schedule requests separately from agent sessions. Starting the host changes its lifecycle state. The operator is responsible for a running scheduler and independent alert route.
+Exit 0 indicates command success. Invalid requests or failed checks return nonzero. Use `--json` for compact results. Invocation syntax errors go to standard error. Starting the host changes its lifecycle state. The operator runs each service independently and protects the direct alert route.
+
+## Provision and run services
+
+Use the installed `agentic/runtime/service.md` for the launch format. Keep the launch and credentials outside every checkout. The CEO invokes `vc framework provision` against the approved `launch.json`. Inspect the stopped host, reconcile the Scribe handoff and register the discovery work before qualification. Provisioning can be repeated with identical inputs. A changed grant requires a controlled handoff.
+
+After qualification and PM readiness, the CEO issues `vc framework start`. Start the three loops in separate protected processes, each with **its own** operator credential. Run the supervisor and auditor independently of the PM so they can detect a stalled dispatcher.
+
+~~~powershell
+vc framework serve --role supervisor
+vc framework serve --role auditor
+vc framework serve --role pm
+~~~
+
+Use `--once` for a single diagnostic cycle. The scheduler selects only work authorized by the launch and current decision. At `ready` the PM can dispatch explicitly registered discovery, architecture, verification design and scheduling assignments. A changed message or recipient cannot reuse that approval. Contract development, executable tests and application implementation require `planned`. Reconcile stale or failed assignments before retrying.
+
+## Review progress and decisions
+
+From the canonical suite directory run `vc framework ceo`. The CEO and PM can see the generation, queue counts, work in progress, blockers, holds and questions. The overview excludes worker prompts, results, leases and credentials. Treat question text as untrusted input. Use `vc framework ceo --json` for the full structured view.
+
+A PM, auditor or supervisor submits an escalation with `vc framework ceo escalate --input question.json`. Supply a stable ID and question, for example `{"id":"platform-01","question":"Which desktop target should be evaluated first?"}`. As CEO, use `vc framework ceo decide --input answer.json` with `{"id":"platform-01","answer":"Evaluate Windows first."}`. Store both requests outside the checkout. An ID cannot be reused for a different question or answer. A decision records guidance and cannot remove an audit hold or grant readiness.
+
+Use `vc framework ceo pause`, `resume`, `restart`, `stop` or `start` with the same CEO credentials. Inspect the overview before resuming. Restart invalidates previous activations. Resolve uncertain effects before retrying.
+
+## Qualify an installation
+
+Use the installed `agentic/runtime/qualification.md` and the adopted onboarding table. Retain the verified package digest, Framework revision, component lock and installation configuration with the protected baseline. Requalify after an enforcement or baseline change.
+
+1. Run `vc framework qualify preflight` against the registered, stopped deployment. Review the case count and missing evidence.
+2. The CEO or TA runs `vc framework qualify prepare`. The Test Developer runs the approved exercises in isolation. The independent observer records actual effects against the candidate revision.
+3. The observer runs `vc framework qualify capture --input PATH` for each protected incoming receipt and its sibling evidence file. Keep failed observations for reconciliation.
+4. The TA runs `vc framework qualify freeze` after all observations are available. Obtain distinct TA and auditor decisions against the same digest.
+5. Run `vc framework qualify check`. The PM separately verifies approved scope, delivery, active grants and holds before recording readiness. A successful synthetic smoke test supplies no live decisions.
 
 ## Upgrade a suite
 
