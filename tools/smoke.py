@@ -50,6 +50,8 @@ def main():
         f"-p:IfxAssembly={ifx / 'src/Ifx/bin/Release/net10.0/Ifx.dll'}",
         f"-p:GovernanceAssembly={validator / 'bin/Release/net8.0/GovernanceValidator.dll'}")
     run(agentic, sys.executable, "tests/delivery_smoke.py", str(governance))
+    run(agentic, sys.executable, "tests/runtime_smoke.py", str(governance),
+        str(validator / "bin/Release/net8.0/GovernanceValidator.dll"))
 
 
 if __name__ == "__main__":
