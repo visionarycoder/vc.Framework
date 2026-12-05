@@ -212,7 +212,7 @@ def runtime(args, root):
         require(action in (*HOST, "overview", "decide", "escalate"), "Unsupported CEO action")
     if command == "qualify":
         action = args.action or "check"
-        script = "inspection" if action in ("preflight", "capture", "freeze") else "qualify"
+        script = "inspection" if action in ("preflight", "capture", "observe", "freeze") else "qualify"
     if command in ("provision", "serve"):
         script = "service"
     require(action != "host", "Supply a host action")
