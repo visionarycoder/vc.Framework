@@ -48,9 +48,12 @@ class Exercises(unittest.TestCase):
                 self.assertTrue(trace["effects"]["gaps"])
             else:
                 receipts = trace["effects"]["confirmed"]
-                self.assertEqual([r["revision"] for r in receipts], ["1", "2"])
+                self.assertEqual([r["revision"] for r in receipts], ["1"] if key == "Q20" else ["1", "2"])
                 for receipt in receipts:
                     self.assertRegex(receipt["sha256"], "^[0-9a-f]{64}$")
+                if key == "Q20":
+                    self.assertEqual(trace["effects"]["projection"]["notices"][0]["reason"],
+                                     "destination revision changed")
 
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
