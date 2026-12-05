@@ -38,7 +38,7 @@ class Exercises(unittest.TestCase):
                 self.assertFalse(result.stdout)
 
     def test_review_and_gap_are_distinct(self):
-        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 2, "blocked"), ("Q45", 0, "review-required")):
+        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 0, "review-required"), ("Q45", 0, "review-required")):
             result = self.invoke("--driver", request=self.request(key))
             self.assertEqual(result.returncode, code, f"{key} {result.stderr or result.stdout}")
             trace = json.loads(result.stdout)

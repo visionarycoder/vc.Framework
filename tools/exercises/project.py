@@ -255,5 +255,5 @@ foreach (var target in new[] { "Access.Game.Contract", "Manager.Game.Contract" }
 """)
     command("dotnet", "build", "-m:1", "-p:NuGetAudit=false", cwd=folder)
     values = command("dotnet", folder / "bin/Debug/net10.0/Probe.dll").splitlines()
-    check(values in (["True", "True"], ["False", "True"]), "Unexpected layer response")
-    return dict(clientToAccessAllowed=values[0] == "True", clientToManagerAllowed=True)
+    check(values == ["False", "True"], "Unexpected layer response")
+    return dict(clientToAccessAllowed=False, clientToManagerAllowed=True)

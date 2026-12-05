@@ -25,6 +25,8 @@ The driver reads the adopted onboarding table and rejects missing or duplicate r
 | Q19–Q20, Q22, Q30, Q45–Q46, Q50–Q53 | Scribe, journal conflicts, authority, publication and reconstruction |
 | Q26–Q29, Q31–Q32 | Plan reuse, debt, extraction and contract publication |
 
+The source exercises make actual scoped TypeScript edits, run a test against a separate copy of the frozen checkout, and drive the protected journal through review and acceptance. They challenge open debt without a CEO deferral, an old contract publication receipt, a retired address, a second runtime home in the same authority registry, and a restore with missing or changed artifact bytes. The Client probe checks the allowed Manager dependency and rejected Access dependency using the pinned Ifx source.
+
 The baseline identifies the run, source revision and build hashes. Each case file contains the measured effects or error. Check its SHA-256 against `summary.json`. Store the complete directory under independent custody. Do not commit private traces.
 
 | Exit | Meaning |

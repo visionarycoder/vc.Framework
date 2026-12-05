@@ -42,7 +42,7 @@ class Journal:
 
     def advance(self, item, revision, target, *, reject=None, omit=None, execution="run1",
                 candidate="build@1", kind="contract", dependencies=None, worker=False,
-                generation=1, request=None, held=False):
+                generation=1, request=None, held=False, publication=None):
         change = dict(Item=item, Kind=kind, Target=target, Expected=revision,
                       RequestId=request or f"{item}-{revision}", Actor="developer" if worker else "manager",
                       Execution=execution, Generation=f"pm@{generation}", Dependencies=dependencies or {})
@@ -51,6 +51,11 @@ class Journal:
                 "invalidation planned publication lsi integrated")
         receipts = {key: key + "@1" for key in keys.split()}
         receipts.update(candidate=candidate, generation=change["Generation"])
+        if kind == "service" and target in self.states[2:] and omit != "publication":
+            if publication is None and reject is None:
+                publication = self.contracts(dependencies)
+            if publication is not None:
+                receipts["publication"] = publication
         receipts.pop(omit, None)
         with TemporaryDirectory(dir=self.db.parent) as tmp:
             action, control = Path(tmp) / "request.json", Path(tmp) / "control.json"
@@ -65,6 +70,11 @@ class Journal:
         for rev, state in enumerate(self.states[:count]):
             result = self.advance(item, rev, state, worker=rev in (3, 4), **kwargs)
         return result
+
+    def contracts(self, dependencies):
+        while pending := self.call("next"):
+            publish(self, pending)
+        return self.call("contract-publication", json.dumps(dependencies))["Reference"]
 
 
 def publish(j, expected):
@@ -128,10 +138,6 @@ def work(n, j):
         result["gaps"] = ["Lost receipt simulated by discarding it. No mid-commit process kill or durable input queue."]
     if n in (19, 20, 51):
         result["projection"] = status(n, current)
-    if n == 19:
-        result["gaps"] = ["The journal and view use separate stores. The owner cannot replay the published proposal."]
-    if n == 20:
-        result["gaps"] = ["The Scribe receives the conflict but it does not reach the owner's overview."]
     if n == 51:
         result["gaps"] = ["Delivery outbox verified. Cross-store agent context and mailbox crash recovery unverified."]
     return result
@@ -149,15 +155,17 @@ def status(n, receipt):
         call("propose", owner, id="initial", path=name, content=data, expected=None)
         output = call("publish", "scribe", id="initial")
         if n == 19:
-            output["ownerRetry"] = call("propose", owner, denied=True, id="initial", path=name, content=data, expected=None)
-            check(output["ownerRetry"] == "proposal ID reused", "Unexpected retry response")
+            output["ownerRetry"] = call("propose", owner, id="initial", path=name, content=data, expected=None)
+            check(output["ownerRetry"] == {"id": "initial"}, "Owner replay changed the original request")
         if n == 20:
             call("propose", owner, id="different", path=name, content="changed", expected=None)
-            before = call("overview", owner)
             reason = call("publish", "scribe", denied=True, id="different")
             check(reason == "destination revision changed", reason)
             output["conflict"] = reason
-            output["ownerOverviewChanged"] = before != call("overview", owner)
+            notes = call("notices", owner)
+            check(len(notes) == 1 and notes[0]["reason"] == reason and notes == call("notices", "auditor"),
+                  "Owner and Auditor didn't receive the conflict")
+            output["notices"] = notes
         if n == 51:
             call("restart")
             call("ack", "sa", denied=True, id="event", lease=job["lease"], result="lost")
@@ -191,7 +199,8 @@ def dependency(j):
     denied.append(j.advance("consumer", 6, "In Progress", worker=True, reject="Reconcile", **fresh))
     j.advance("consumer", 6, "In Progress", worker=True, **renewed)
     j.advance("consumer", 7, "Ready for Review", worker=True, **renewed)
-    denied.append(j.advance("consumer", 8, "Accepted", candidate="changed@2", reject="Changed candidate", **renewed))
+    denied.append(j.advance("consumer", 8, "Accepted", candidate="changed@2", reject="Changed candidate",
+                            publication=j.contracts(fresh["dependencies"]), **renewed))
     denied.append(j.advance("consumer", 8, "Accepted", omit="independentVerification",
                             reject="independentVerification", **renewed))
     j.advance("consumer", 8, "Accepted", **renewed)
@@ -284,13 +293,22 @@ def portable(n, home):
         check(digest(fresh / "design.md") == ref["sha256"], "Changed artifact on restore")
         path, db = home / "plan.json", home / "projection.db"
         path.write_bytes(json.dumps(plan).encode())
-        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path))
+        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path), ok=False)
+        check(not db.exists(), "Restore created a projection without its artifacts")
+        artifact_store = home / "artifacts"
+        artifact_store.mkdir()
+        recovered = artifact_store / ref["sha256"]
+        recovered.write_bytes(b"changed")
+        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path),
+                artifact_store, ok=False)
+        check(not db.exists(), "Restore accepted a changed artifact")
+        recovered.write_bytes((fresh / "design.md").read_bytes())
+        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path), artifact_store)
         row = json.loads(command("dotnet", delivery, "read", db, "agent/sa"))
         check(row["Sha256"] == original and row["Revision"] == 1, "Projection differs from Git")
         command("dotnet", delivery, "activate", db, "orders", "decision/launch@1", "0", ok=False)
-        return dict(replayed=original, revision=revision, missingArtifactAccepted=missing["revision"],
-                    gaps=["Missing artifact accepted by structural checker. Deployment must resolve the artifact.",
-                          "Former-host revocation, pending-effect reconciliation and disconnected authority unproven."])
+        return dict(replayed=original, revision=revision, missingArtifactRejected=missing["revision"],
+                    gaps=["Former-host revocation, pending-effect reconciliation and disconnected authority unproven."])
     finally:
         f.doCleanups()
 
@@ -312,8 +330,10 @@ def authority(home):
         proc = subprocess.run([sys.executable, ag / "runtime/host.py", "init", "--suite", suite],
                               env=dict(os.environ, VC_RUNTIME_HOME=str(home), VC_RUNTIME_TOKEN=token),
                               text=True, capture_output=True, timeout=30)
-        check(proc.returncode in (0, 1) and not proc.stderr, "Unexpected duplicate authority response")
+        check(proc.returncode == 1 and not proc.stderr and not (home / "runtime.db").exists(),
+              "Duplicate suite authority initialized a runtime store")
         duplicate = json.loads(proc.stdout)
+        check(duplicate.get("error") == "suite already has a different authoritative host", "Wrong authority rejection")
         directory = suite / ".agentic/shared/agents/stranger"
         directory.mkdir(parents=True)
         (directory / "manifest.json").write_text('{"address":"agent/stranger"}')
