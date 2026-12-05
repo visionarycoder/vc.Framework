@@ -70,23 +70,14 @@ def rollout(j):
 
 
 def debt(j):
+    from host_controls import debt as protected_closure
     p0 = j.advance("P0", 0, "Requested", held=True, reject="Blocking hold")
     j.progress("P1", 1)
     dep = dict(dependencies={"P1": 1})
     j.progress("dependent", 2, **dep)
     p1 = j.advance("dependent", 2, "Assigned", reject="Incomplete dependency", **dep)
-    j.progress("P2", 1)
     p3 = j.progress("P3", 1)
-    path = j.evidence / "delivery.json"
-    data = json.loads(path.read_bytes())
-    closure = {}
-    for authority in ("none", "pm", "ceo"):
-        data["debt"] = dict(finding="P2", state="open", deferral=authority, scope="checkout")
-        path.write_text(json.dumps(data))
-        closure[authority] = command("dotnet", delivery, "gate", "closed", j.evidence / "scope.json", path)
-    return dict(hold=p0, dependency=p1, backlog=p3["Revision"], closure=closure,
-                gaps=["Explicit holds and dependencies work. The closure validator accepts open P2 debt "
-                      "without distinguishing absent, PM or scoped CEO deferrals. Auditor checks remain unproven."])
+    return dict(hold=p0, dependency=p1, backlog=p3["Revision"], **protected_closure())
 
 
 def contracts(j):
@@ -96,6 +87,7 @@ def contracts(j):
     for name in ("access", "manager"):
         j.progress(name, 7)
     missing = j.advance("provider", 2, "Assigned", omit="publication", reject="publication", **dep)
+    j.advance("provider", 2, "Assigned", reject="Missing verified publication", **dep)
     j.advance("provider", 2, "Assigned", **dep)
     j.progress("consumer", 3, kind="service", dependencies={"manager": 7, "access": 7})
     root = j.db.parent
@@ -130,13 +122,13 @@ def contracts(j):
     run.write_text(json.dumps(data))
     command("dotnet", delivery, "gate", "integrated", j.evidence / "scope.json", run, ok=False)
     return dict(early=early, publication=missing, managerBeforeProvider=consumer, provider=provider, result=result,
-                substituteRejected=True, gaps=["Published receipt provenance, forbidden Service references "
-                "and independent verification of the two deployed services remain unproven."])
+                substituteRejected=True, gaps=["Independent verification of the deployed services remains unproven."])
 
 
 def rebind(j):
     j.progress("access", 7)
     dep = dict(kind="service", dependencies={"access": 7})
+    old = j.contracts(dep["dependencies"])
     j.progress("service", 3, **dep)
     j.advance("access", 7, "Blocked")
     stale = j.advance("service", 3, "In Progress", worker=True, reject="stale dependency", **dep)
@@ -144,12 +136,14 @@ def rebind(j):
     j.progress("replacement", 7, candidate="build@2")
     new = dict(kind="service", dependencies={"replacement": 7})
     j.advance("service", 4, "Defined", **new)
+    j.contracts(new["dependencies"])
+    old_rejected = j.advance("service", 5, "Assigned", execution="run2", reject="Publication receipt differs",
+                             publication=old, **new)
     j.advance("service", 5, "Assigned", execution="run2", **new)
     work = j.advance("service", 6, "In Progress", execution="run2", worker=True, **new)
     other = j.progress("unrelated", 4)
-    return dict(stale=stale, rebound=work["Revision"], unrelated=other["Revision"],
-                gaps=["Reassignment accepted the original publication@1 receipt for the replacement. "
-                      "Compatibility decisions and continued service for supported revisions are unverified."])
+    return dict(stale=stale, oldPublication=old_rejected, rebound=work["Revision"], unrelated=other["Revision"],
+                gaps=["Compatibility decisions and continued service for supported revisions are unverified."])
 
 
 def run(n):

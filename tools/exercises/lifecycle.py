@@ -41,13 +41,14 @@ def trial(documents=None, start=True, gate="planned", name="orders", **options):
         write(home / "delivery.json", record)
         write(suite / "framework.json", dict(suiteId=name))
         write(suite / "framework-lock.json", {"repositories": {"governance": {"revision": "fixture"}}})
-        roles = "ceo pm auditor supervisor scribe po sa developer ta ea test-developer".split()
+        roles = "ceo pm auditor supervisor scribe po sa developer ta ea test-developer aa observer alias".split()
         tokens = {r: secrets.token_hex(32) for r in roles}
         owners = {path: actor for actor, paths in (documents or {}).items() for path in paths}
         for path in owners:
             check((suite / path).resolve().is_relative_to(suite), "External trial document")
             (suite / path).parent.mkdir(parents=True, exist_ok=True)
         grant = dict(suiteId=name, launch=scope["launch"], root=str(suite), governance=str(gov),
+                     authorityHome=str(f.root.resolve() / "authority"),
                      harnessRevision="fixture", validator=str(validator), delivery=str(delivery),
                      operators={"agent/" + r: sha256(t.encode()).hexdigest() for r, t in tokens.items()},
                      agents={"agent/" + r: None for r in roles[5:]}, documents=owners, concurrency=2)
@@ -237,14 +238,20 @@ def run(n):
         if n == 36:
             send(c, "waiting")
             finish(c, c("receive", "developer"), action="fail")
+            send(c, "dependent", after=["waiting"])
+            check(c("receive", "developer") is None, "Unfinished dependency woke a worker")
             send(c, "free")
             free = c("receive", "developer")
             check(free["id"] == "free" and c("status")["blocked"] == 1, "Ran blocked work")
             finish(c, free)
             check(c("status")["agents"]["agent/developer"] == "sleeping", "Worker still active")
+            c("restart")
             c("retry", "pm", id="waiting", reconciliation="dependency cleared")
-            return dict(unrelated=free["id"], release=finish(c, c("receive", "developer")),
-                        gaps=["No dependency-specific sleep or independent fallback check after a lost signal."])
+            finish(c, c("receive", "developer"))
+            dependent = c("receive", "developer")
+            check(dependent["id"] == "dependent", "Persisted dependency did not release the worker")
+            return dict(unrelated=free["id"], release=finish(c, dependent),
+                        gaps=["Independent fallback for a lost notification remains unproven."])
         if n == 37:
             send(c, "low", priority=1)
             send(c, "high", priority=2)
@@ -303,8 +310,9 @@ def run(n):
         c("stop")
         path, next_path = c.home / "grant.json", c.home / "next-grant.json"
         grant = json.loads(path.read_bytes())
-        successor = {**grant, "agents": dict(grant["agents"])}
+        successor = {**grant, "agents": dict(grant["agents"]), "operators": dict(grant["operators"])}
         del successor["agents"]["agent/developer"]
+        del successor["operators"]["agent/developer"]
         candidate = write(next_path, successor)
         denial = c("rebind", denied=True, sha256=candidate)
         stale = finish(c, job, denied=True)
@@ -312,12 +320,17 @@ def run(n):
         c("start")
         c("stop")
         check(c("status")["blocked"] == 1, "Restart lost pending obligation")
+        unresolved = c("rebind", denied=True, sha256=candidate)
+        check("outstanding obligations" in unresolved, "Unreconciled retirement was accepted")
+        c("start")
+        c("retry", "pm", id="obligation", reconciliation="pending effects reconciled")
+        finish(c, c("receive", "developer"))
+        c("stop")
         c("rebind", sha256=candidate)
         next_path.replace(path)
         check("agent/developer" not in c("status")["agents"], "Still registered")
         registration = write(next_path, grant)
-        c("rebind", sha256=registration)
-        next_path.replace(path)
-        return dict(activeTransfer=denial, stale=stale, pending=c("status")["blocked"],
-                    reused="agent/developer" in c("status")["agents"],
-                    gaps=["Rebind permits address reuse while a blocked obligation remains. No alias retirement."])
+        retired = c("rebind", denied=True, sha256=registration)
+        check("retired address" in retired and "agent/developer" not in c("status")["agents"], "Retired address reused")
+        return dict(activeTransfer=denial, stale=stale, unresolved=unresolved, reregister=retired,
+                    gaps=["Retirement across authenticated hosts remains unproven."])

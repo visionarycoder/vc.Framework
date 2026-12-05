@@ -7,11 +7,11 @@
     },
     "ifx": {
       "repository": "visionarycoder/vc.Ifx",
-      "revision": "e7b16e0c13e2134c234f1056b7d64380acfbb6d0"
+      "revision": "68f5095417cbf1f81984f4417b90f47c8aae67cd"
     },
     "agentic": {
       "repository": "visionarycoder/vc.Agentic",
-      "revision": "ad5ee078905b620d1c393a2c1c4917482a474cff"
+      "revision": "46cb701701ea6ce03f6ee0f592fa30d724621d12"
     }
   }
 }
