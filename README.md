@@ -1,5 +1,7 @@
 # vc.Framework
 
+[![Framework integration smoke test](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml/badge.svg?branch=main)](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml)
+
 vc.Framework integrates three independently maintained repositories into one approach to delivering an application suite. Start here to choose a tested combination, adopt the delivery method, and verify the integration.
 
 | Repository | Responsibility |
