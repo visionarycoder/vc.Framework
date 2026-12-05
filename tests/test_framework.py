@@ -101,7 +101,7 @@ class Adoption(unittest.TestCase):
         config.write_text(json.dumps(data), encoding="utf-8")
         self.invoke("validate", ok=False)
 
-    @unittest.skipUnless(TOOL, "The host is bundled in the installed tool")
+    @unittest.skipUnless(TOOL or (ROOT / "upstream/agentic").is_dir(), "Requires the pinned runtime")
     def test_installed_host(self):
         suite_id = self.init()["suiteId"]
         home = self.suite.parent.resolve() / "private"
@@ -116,7 +116,7 @@ class Adoption(unittest.TestCase):
         self.env["VC_RUNTIME_TOKEN"] = "wrong"
         self.invoke("status", ok=False)
 
-    @unittest.skipUnless(TOOL, "The host is bundled in the installed tool")
+    @unittest.skipUnless(TOOL or (ROOT / "upstream/agentic").is_dir(), "Requires the pinned runtime")
     def test_provision_and_ceo_commands(self):
         suite_id = self.init()["suiteId"]
         home = self.suite.parent.resolve() / "operator"
@@ -124,10 +124,11 @@ class Adoption(unittest.TestCase):
         self.env.update(VC_RUNTIME_HOME=str(home), VC_RUNTIME_TOKEN="ceo")
         roles = [dict(address="agent/" + role, credential=sha256(role.encode()).hexdigest())
                  for role in ("ceo", "pm", "po", "ta", "scribe", "auditor", "supervisor")]
-        launch = dict(suiteId=suite_id, root=str(self.suite.resolve()), launch="fixture@1", roles=roles)
+        launch = dict(suiteId=suite_id, root=str(self.suite.resolve()), launch="fixture@1", roles=roles, governance=str(home / "governance"))
         path = home / "launch.json"
         path.write_text(json.dumps(launch), encoding="utf-8")
         self.invoke("provision")
+        self.assertIn("baseline.json", self.invoke("qualify", "observe", ok=False)["error"])
         grant = (home / "grant.json").read_bytes()
         self.invoke("provision")
         path.write_text(json.dumps(dict(launch, launch="changed@2")), encoding="utf-8")

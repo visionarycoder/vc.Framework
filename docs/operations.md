@@ -5,7 +5,7 @@ tags: [framework, adoption]
 
 # Suite commands and evidence
 
-Install the [tested distribution](distribution.md). From a checkout, substitute `python tools/framework.py` for `vc framework`. Use the exact adopted revision. Source runtime commands require the clean locked Agentic checkout at `upstream/agentic`. Prefer the installed bundle on a protected operator host.
+[Build from source](distribution.md). From a checkout, substitute `python tools/framework.py` for `vc framework`. Use the exact adopted revision. Source runtime commands require the clean locked Agentic checkout at `upstream/agentic`. Keep the source and build outputs under operator control.
 
 ## Stage an application repository
 
@@ -23,7 +23,7 @@ The draft index at `docs/business/intake.json` records the exact bytes of pre-ex
 
 ## Operate the host
 
-Use the [installed host guide](distribution.md) for protected paths. Set `VC_RUNTIME_HOME` to a private directory outside the suite. Supply each caller's credential through `VC_RUNTIME_TOKEN` in a protected process. Keep credentials out of command arguments and Git. Use the authorized operator account and the canonical suite path. Each command accepts `--suite PATH`. Host actions with request data accept `--input FILE`.
+Use the [source build guide](distribution.md) for protected paths. Set `VC_RUNTIME_HOME` to a private directory outside the suite. Supply each caller's credential through `VC_RUNTIME_TOKEN` in a protected process. Keep credentials out of command arguments and Git. Use the authorized operator account and the canonical suite path. Each command accepts `--suite PATH`. Host actions with request data accept `--input FILE`.
 
 | Command after `vc framework` | Behavior |
 | --- | --- |
@@ -44,7 +44,7 @@ Exit 0 indicates command success. Invalid requests or failed checks return nonze
 
 ## Provision and run services
 
-Use the installed `agentic/runtime/service.md` for the launch format. Keep the launch and credentials outside every checkout. The CEO invokes `vc framework provision` against the approved `launch.json`. Inspect the stopped host, reconcile the Scribe handoff and register the discovery work before qualification. Provisioning can be repeated with identical inputs. A changed grant requires a controlled handoff.
+Use `upstream/agentic/runtime/service.md` for the launch format. Keep the launch and credentials outside every checkout. The CEO invokes `vc framework provision` against the approved `launch.json`. Inspect the stopped host, reconcile the Scribe handoff and register the discovery work before qualification. Provisioning can be repeated with identical inputs. A changed grant requires a controlled handoff.
 
 After qualification and PM readiness, the CEO issues `vc framework start`. Start the three loops in separate protected processes, each with **its own** operator credential. Run the supervisor and auditor independently of the PM so they can detect a stalled dispatcher.
 
@@ -66,11 +66,11 @@ Use `vc framework ceo pause`, `resume`, `restart`, `stop` or `start` with the sa
 
 ## Qualify an installation
 
-Use the installed `agentic/runtime/qualification.md` and the adopted onboarding table. Retain the verified package digest, Framework revision, component lock and installation configuration with the protected baseline. Requalify after an enforcement or baseline change.
+Use `upstream/agentic/runtime/qualification.md` and the adopted onboarding table. Retain the verified build digests, Framework revision, component lock and installation configuration with the protected baseline. Requalify after an enforcement or baseline change.
 
 1. Run `vc framework qualify preflight` against the registered, stopped deployment. Review the case count and missing evidence.
-2. The CEO or TA runs `vc framework qualify prepare`. The Test Developer runs the approved exercises in isolation. The independent observer records actual effects against the candidate revision.
-3. The observer runs `vc framework qualify capture --input PATH` for each protected incoming receipt and its sibling evidence file. Keep failed observations for reconciliation.
+2. The CEO or TA runs `vc framework qualify prepare`. The Test Developer runs `python upstream/agentic/runtime/exercise.py --report report.json --output traces` with a copy of the draft in a separate isolated account. Supply a TA-approved driver for automation or follow the guided actions. The independent observer records actual effects against the candidate revision.
+3. The observer follows the [trace review procedure](https://github.com/visionarycoder/vc.Agentic/blob/c025e6beef901cdb3741f273d07cb1ba23a1f974/runtime/qualification.md#observer-handoff) and runs `vc framework qualify observe` for the batch or adds `--input PATH` for one review. External receipt workflows can use `vc framework qualify capture --input PATH` for each protected incoming receipt and its sibling evidence file. Keep failed observations for reconciliation.
 4. The TA runs `vc framework qualify freeze` after all observations are available. Obtain distinct TA and auditor decisions against the same digest.
 5. Run `vc framework qualify check`. The PM separately verifies approved scope, delivery, active grants and holds before recording readiness. A successful synthetic smoke test supplies no live decisions.
 
@@ -83,4 +83,4 @@ vc framework upgrade --apply --input C:\Protected\upgrade.json
 vc framework validate
 ~~~
 
-The previous lock bytes and decision reference are archived under `docs/plan/upgrades/`. The generated workflow changes first, then the lock is replaced atomically. If interrupted before replacement, rerun the same approved request. If the target lock is already present, validate and reconcile against the archive before continuing. Custom workflow changes require explicit reconciliation. Stop and rebind the protected host as required, repeat qualification and obtain new decisions before dispatch. Restore only an approved compatible checkpoint and package.
+The previous lock bytes and decision reference are archived under `docs/plan/upgrades/`. The generated workflow changes first, then the lock is replaced atomically. If interrupted before replacement, rerun the same approved request. If the target lock is already present, validate and reconcile against the archive before continuing. Custom workflow changes require explicit reconciliation. Stop and rebind the protected host as required, repeat qualification and obtain new decisions before dispatch. Restore only an approved compatible checkpoint and matching source revisions.

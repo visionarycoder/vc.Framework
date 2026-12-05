@@ -35,7 +35,7 @@ def main():
     baseline = json.loads((ROOT / "framework-lock.json").read_text(encoding="utf-8"))
     if baseline["schemaVersion"] != 1 or set(baseline["repositories"]) != set(COMPONENTS):
         raise SystemExit("Unsupported framework manifest")
-    paths = {key: args.checkouts.resolve() / key for key in COMPONENTS}
+    paths = {key: (args.checkouts / key).resolve() for key in COMPONENTS}
     for key, path in paths.items():
         verify_checkout(path, baseline["repositories"][key]["revision"])
 
