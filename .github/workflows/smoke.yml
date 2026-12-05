@@ -1,0 +1,60 @@
+name: Framework integration smoke test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read pinned components
+        id: pins
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import re
+          with open("framework-lock.json", encoding="utf-8") as manifest:
+              repos = json.load(manifest)["repositories"]
+          expected = {"governance": "vc.Governance", "ifx": "vc.Ifx", "agentic": "vc.Agentic"}
+          for key, repo in expected.items():
+              if repos[key]["repository"] != f"visionarycoder/{repo}" or not re.fullmatch(r"[0-9a-f]{40}", repos[key]["revision"]):
+                  raise SystemExit(f"Invalid manifest entry: {key}")
+              print(f"{key}_repo={repos[key]['repository']}")
+              print(f"{key}_ref={repos[key]['revision']}")
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pins.outputs.governance_repo }}
+          ref: ${{ steps.pins.outputs.governance_ref }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/governance
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pins.outputs.ifx_repo }}
+          ref: ${{ steps.pins.outputs.ifx_ref }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/ifx
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pins.outputs.agentic_repo }}
+          ref: ${{ steps.pins.outputs.agentic_ref }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/agentic
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: upstream/ifx/global.json
+      - name: Exercise the pinned combination
+        run: python tools/smoke.py --checkouts upstream

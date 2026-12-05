@@ -1,1 +1,18 @@
 # vc.Framework
+
+vc.Framework integrates three independently maintained repositories into one approach to delivering an application suite. Start here to choose a tested combination, adopt the delivery method, and verify the integration.
+
+| Repository | Responsibility |
+| --- | --- |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance) | Delivery rules, authority, architectural artifacts, and acceptance criteria |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx) | Reusable .NET runtime mechanisms, storage, and compiler tooling |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic) | Agent skills, templates, evidence tools, and reference delivery adapters |
+| [vc.App.Gamer](https://github.com/visionarycoder/vc.App.Gamer) | Implementing application suite that will demonstrate the method, artifacts, and delivery evidence |
+
+1. Read the [suite adoption guide](docs/adoption.md) and select the exact revisions in the [compatibility manifest](framework-lock.json).
+2. Run the [framework smoke test](docs/smoke-testing.md) to verify those revisions together.
+3. Adopt the same revisions in the suite. Keep suite design, operational records, and qualification evidence with the suite.
+
+Each upstream repository releases independently. This repository pins and tests a combination of upstream commits. Advance the pins in a pull request and run the same integration check against the candidate combination. A passing framework fixture establishes interoperability for the scenarios it exercises. Each deployed suite qualifies its own runtime and validates its own application journeys.
+
+Gamer is the designated implementing suite. Application design and implementation begin after the framework baseline is established.
