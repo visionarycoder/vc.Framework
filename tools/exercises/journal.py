@@ -128,6 +128,10 @@ def work(n, j):
         result["gaps"] = ["Lost receipt simulated by discarding it. No mid-commit process kill or durable input queue."]
     if n in (19, 20, 51):
         result["projection"] = status(n, current)
+    if n == 19:
+        result["gaps"] = ["The journal and view use separate stores. The owner cannot replay the published proposal."]
+    if n == 20:
+        result["gaps"] = ["The Scribe receives the conflict but it does not reach the owner's overview."]
     if n == 51:
         result["gaps"] = ["Delivery outbox verified. Cross-store agent context and mailbox crash recovery unverified."]
     return result
@@ -144,11 +148,16 @@ def status(n, receipt):
         data = f"{receipt['RequestId']} revision {receipt['Revision']} Requested"
         call("propose", owner, id="initial", path=name, content=data, expected=None)
         output = call("publish", "scribe", id="initial")
+        if n == 19:
+            output["ownerRetry"] = call("propose", owner, denied=True, id="initial", path=name, content=data, expected=None)
+            check(output["ownerRetry"] == "proposal ID reused", "Unexpected retry response")
         if n == 20:
             call("propose", owner, id="different", path=name, content="changed", expected=None)
+            before = call("overview", owner)
             reason = call("publish", "scribe", denied=True, id="different")
             check(reason == "destination revision changed", reason)
             output["conflict"] = reason
+            output["ownerOverviewChanged"] = before != call("overview", owner)
         if n == 51:
             call("restart")
             call("ack", "sa", denied=True, id="event", lease=job["lease"], result="lost")

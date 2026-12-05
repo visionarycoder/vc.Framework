@@ -161,7 +161,7 @@ def run(n):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
         if n == 41:
-            return registry(folder, n)
+            return dict(**registry(folder, n), gaps=["One stopped supervisor cycle does not demonstrate independent monitoring of a running host."])
         if n == 16:
             return dict(**registry(folder, n), gaps=["Document ownership and launch expiry do not prove ad hoc grant expiry or CEO/Scribe-controlled resumption."])
         if n == 17:
@@ -184,7 +184,8 @@ def run(n):
             assigned = journal.call("assess", *ranking)
             check([r["item"] for r in assigned] == ranking and assigned[1]["reason"] == "State: Assigned",
                   "PM reordered work or missed assignment")
-            return dict(assessment=assessment, refusal=refusal, assigned=assigned, rationale=decision)
+            return dict(assessment=assessment, refusal=refusal, assigned=assigned, rationale=decision,
+                        gaps=["The recorded rationale and assignment are in separate trials without a shared PM decision."])
         stage = {42: "planned", 43: "integrated", 47: "planned", 48: "integrated"}.get(n, "closed")
         result = {"structuralControl": gate(folder, stage)}
         def probe(label, path, value, reject=None):

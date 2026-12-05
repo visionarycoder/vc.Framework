@@ -232,6 +232,7 @@ def run(n):
                   and all(j["attempts"] == 1 and j["state"] == "completed" for j in completed)
                   and c("status")["queued"] == 0, "Duplicate effect")
             return dict(lostReplies=2, replay=replay, conflict=conflict,
+                        gaps=["Lost replies and competing claims do not establish a notification interrupted during sleep."],
                         attempts={j["id"]: j["attempts"] for j in completed})
         if n == 36:
             send(c, "waiting")

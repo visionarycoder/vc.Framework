@@ -38,18 +38,19 @@ class Exercises(unittest.TestCase):
                 self.assertFalse(result.stdout)
 
     def test_review_and_gap_are_distinct(self):
-        for key, code, state in (("Q02", 2, "blocked"), ("Q19", 0, "review-required")):
+        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 2, "blocked"), ("Q45", 0, "review-required")):
             result = self.invoke("--driver", request=self.request(key))
-            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertEqual(result.returncode, code, f"{key} {result.stderr or result.stdout}")
             trace = json.loads(result.stdout)
             self.assertEqual((trace["id"], trace["executionId"], trace["state"]), (key, "test", state))
             self.assertNotIn("decision", trace)
             if code:
                 self.assertTrue(trace["effects"]["gaps"])
             else:
-                receipt, = trace["effects"]["confirmed"]
-                self.assertEqual(receipt["revision"], "1")
-                self.assertRegex(receipt["sha256"], "^[0-9a-f]{64}$")
+                receipts = trace["effects"]["confirmed"]
+                self.assertEqual([r["revision"] for r in receipts], ["1", "2"])
+                for receipt in receipts:
+                    self.assertRegex(receipt["sha256"], "^[0-9a-f]{64}$")
 
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
