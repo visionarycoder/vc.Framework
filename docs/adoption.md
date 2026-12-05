@@ -22,4 +22,6 @@ Use the suite's approved layout if it already has one. Portable runtime records 
 
 ## Change the baseline
 
-Identify the upstream change and the affected consumers. Propose exact replacement pins here and run the framework smoke test. Each consuming suite decides when to adopt the new baseline and repeats any required qualification for its own runtime configuration.
+After a change merges in vc.Governance, vc.Ifx, or vc.Agentic, refresh [framework-lock.json](../framework-lock.json) to the latest merged `main` revisions of all three repositories. Record exact commit SHAs and update any links that identify the current baseline. Run the [framework smoke test](smoke-testing.md) against the complete candidate lock before merging the update.
+
+Each consuming suite decides when to adopt the verified baseline. Follow its approved [upgrade procedure](operations.md#upgrade-a-suite) to update the suite lock and Framework workflow revision together, preserve the rollback record, and requalify the changed runtime baseline before dispatch.
