@@ -48,6 +48,7 @@ def registry(folder, n):
               ("ceo", "scribe", "auditor", "supervisor", "pm", "po", "ta", "da", "developer", "temporary")}
     roles = [dict(address="agent/" + k, credential=sha256(v.encode()).hexdigest()) for k, v in tokens.items()]
     launch = dict(launch="trial@1", suiteId="probe", root=str(suite), roles=roles, governance=str(gov),
+                  authorityHome=str(folder / "authority"),
                   delivery=str(delivery), validator=str(validator), harnessRevision="disposable")
     launchfile, grantfile = home / "launch.json", home / "grant.json"
 
@@ -230,7 +231,7 @@ def run(n):
             probe("staleBuild", "delivery.features.sales/checkout.candidate", "build/orders@6", "Stale acceptance")
             probe("changedPO", "delivery.features.sales/checkout.po", "feature/checkout/po@2")
             result.update(client_layers(folder))
-            result["gaps"] = ["Ifx permits Client to Access dependencies. Layer checks cannot establish actual client calls, Manager integration or current PO decisions for every journey."]
+            result["gaps"] = ["Observe actual client calls, Manager integration and current PO decisions for every required journey."]
         else:
             raise ValueError(n)
         return result
