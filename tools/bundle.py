@@ -49,6 +49,7 @@ def main():
             prefix = "tools/net10.0/any/"
             for path in ("tools/framework.py", "framework-lock.json", "templates/framework.yml",
                          "schemas/framework.json", "agentic/runtime/host.py", "agentic/runtime/qualify.py",
+                         "agentic/runtime/service.py", "agentic/runtime/service.md", "agentic/runtime/inspection.py",
                          "agentic/delivery/Ifx.dll", "agentic/delivery/Delivery.dll",
                          "governance/validator/GovernanceValidator.dll"):
                 archive.getinfo(prefix + path)

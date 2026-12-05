@@ -99,3 +99,37 @@ jobs:
         run: |
           $env:VC_TEST_TOOL = (Get-Command ./installed/vc).Source
           python tests/test_framework.py
+
+  release:
+    needs: cli
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: framework-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: vc-framework
+      - name: Publish the verified main package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          packages=(vc.Framework.*.nupkg)
+          [[ ${#packages[@]} == 1 && ${packages[0]} =~ ^vc\.Framework\.([0-9]+\.[0-9]+\.[0-9]+)\.nupkg$ ]]
+          tag=v${BASH_REMATCH[1]}
+          sha256sum "${packages[0]}" | cmp - SHA256SUMS
+          [[ $(unzip -p "${packages[0]}" tools/net10.0/any/revision.txt) == "$GITHUB_SHA" ]]
+          [[ $(gh api "repos/$GH_REPO/commits/main" --jq .sha) == "$GITHUB_SHA" ]]
+          if gh release view "$tag" --json isDraft --jq .isDraft | grep -qx false; then
+            echo "::notice::$tag already published. Increment the tool version for a new release."
+            exit 0
+          fi
+          # Reserve the tag at the tested commit. Never move an existing reference.
+          gh api --silent -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" ||
+            [[ $(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha) == "$GITHUB_SHA" ]]
+          gh release create "$tag" "${packages[0]}" SHA256SUMS --verify-tag --title "vc.Framework $tag" \
+            --notes "Tested commit $GITHUB_SHA. Verify SHA256SUMS before installing. See docs/distribution.md at this tag."

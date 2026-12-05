@@ -116,6 +116,36 @@ class Adoption(unittest.TestCase):
         self.env["VC_RUNTIME_TOKEN"] = "wrong"
         self.invoke("status", ok=False)
 
+    @unittest.skipUnless(TOOL, "The host is bundled in the installed tool")
+    def test_provision_and_ceo_commands(self):
+        suite_id = self.init()["suiteId"]
+        home = self.suite.parent.resolve() / "operator"
+        home.mkdir(mode=0o700)
+        self.env.update(VC_RUNTIME_HOME=str(home), VC_RUNTIME_TOKEN="ceo")
+        roles = [dict(address="agent/" + role, credential=sha256(role.encode()).hexdigest())
+                 for role in ("ceo", "pm", "po", "ta", "scribe", "auditor", "supervisor")]
+        launch = dict(suiteId=suite_id, root=str(self.suite.resolve()), launch="fixture@1", roles=roles)
+        path = home / "launch.json"
+        path.write_text(json.dumps(launch), encoding="utf-8")
+        self.invoke("provision")
+        grant = (home / "grant.json").read_bytes()
+        self.invoke("provision")
+        path.write_text(json.dumps(dict(launch, launch="changed@2")), encoding="utf-8")
+        self.invoke("provision", ok=False)
+        self.assertEqual(grant, (home / "grant.json").read_bytes())
+        self.invoke("serve", "--once", "--role", "pm", ok=False)
+        self.env["VC_RUNTIME_TOKEN"] = "pm"
+        self.invoke("serve", "--once", "--role", "pm")
+        request = home / "request.json"
+        request.write_text(json.dumps(dict(id="one", question="Review launch?")), encoding="utf-8")
+        self.invoke("ceo", "escalate", "--input", str(request))
+        request.write_text(json.dumps(dict(id="one", answer="Review")), encoding="utf-8")
+        self.invoke("ceo", "decide", "--input", str(request), ok=False)
+        self.env["VC_RUNTIME_TOKEN"] = "ceo"
+        self.invoke("ceo", "decide", "--input", str(request))
+        self.assertEqual(self.invoke("ceo")["decisions"][0]["answer"], "Review")
+        self.assertEqual(self.invoke("status")["state"], "stopped")
+
     def test_application_smoke(self):
         self.init()
         self.env["VC_RUNTIME_TOKEN"] = "must-stay-private"
