@@ -1,0 +1,258 @@
+"""Stage a suite or invoke its protected deployment. Python 3.10+."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCK = "framework-lock.json"
+CONFIG = "framework.json"
+INTAKE = "docs/business/intake.json"
+WORKFLOW = ".github/workflows/framework.yml"
+IGNORE = "/.agentic/local/"
+HOST = ("start", "pause", "resume", "restart", "stop", "status")
+REPOS = {"governance": "Governance", "agentic": "Agentic", "ifx": "Ifx"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def encode(data):
+    return (json.dumps(data, indent=2) + "\n").encode()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file(root, name):
+    path = root / name
+    require(path.resolve() == path, f"Indirect path refused: {name}")
+    return path
+
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(data)
+    try:
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def unique(pairs):
+    require(len(dict(pairs)) == len(pairs), "Duplicate configuration key")
+    return dict(pairs)
+
+
+def manifest(data):
+    value = json.loads(data, object_pairs_hook=unique)
+    pins = value["repositories"]
+    require(value["schemaVersion"] == 1 and pins.keys() == REPOS.keys(), "Unexpected lock schema")
+    for key, name in REPOS.items():
+        require(pins[key]["repository"] == f"visionarycoder/vc.{name}" and
+                re.fullmatch("[0-9a-f]{40}", pins[key]["revision"]), f"Invalid {key} pin")
+    return value
+
+
+def config(data):
+    c = json.loads(data, object_pairs_hook=unique)
+    require(set(c) == {"schemaVersion", "suiteId", "name", "technology"} and c["schemaVersion"] == 1
+            and str(uuid.UUID(c["suiteId"])) == c["suiteId"] and uuid.UUID(c["suiteId"]).int
+            and re.fullmatch("[A-Za-z0-9][A-Za-z0-9.-]{0,99}", c["name"]), "Invalid suite identity")
+    tech = c["technology"]
+    clients = tech.get("clients", [])
+    version = tech.get("dotnet", 1)
+    require(tech.keys() <= {"clients", "dotnet", "orchestration"} and type(version) is int
+            and version > 0 and isinstance(clients, list) and len(set(clients)) == len(clients)
+            and all(isinstance(x, str) and x.strip() for x in [*clients, tech.get("orchestration", "-")]),
+            "Invalid technology selection")
+    return c
+
+
+def inventory(root):
+    folder = file(root, "docs/business/requirements")
+    return {"schemaVersion": 1, "inputs": [
+        {"path": p.relative_to(root).as_posix(), "sha256": digest(file(root, p).read_bytes()),
+         "classification": "original-input"}
+        for p in sorted(folder.rglob("*.md")) if p.is_file()]}
+
+
+def revision():
+    stamp = ROOT / "revision.txt"
+    rev = stamp.read_text().strip() if stamp.exists() else subprocess.check_output(
+        ["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
+    require(re.fullmatch("[0-9a-f]{40}", rev), "Missing framework revision")
+    return rev
+
+
+def templates(name):
+    def draft(title, address, owner, text):
+        return (f"---\ntitle: {title}\naddress: {address}\nowner: agent/{owner}\n"
+                f"status: draft\nversion: 0.1.0\n---\n\n# {title}\n\n{text}\n").encode()
+
+    return {
+        "AGENTS.md": draft(f"{name} agent entry", "suite/instructions", "pm",
+            "Read [the suite configuration](framework.json), [adopted revisions](framework-lock.json), "
+            "[design index](docs/design/README.md) and [work status](docs/plan/status.md). "
+            "Use the pinned Governance workflow and Agentic procedures. Keep upstream repositories "
+            "read-only. Register intake before discovery. Route authorized changes through the Scribe. "
+            "Require readiness for dispatch and the planned gate for implementation."),
+        "docs/design/README.md": draft(f"{name} design", "suite/design", "sa",
+            "Register approved system interactions, component contracts, verification plans and "
+            "architecture decisions here with stable addresses, owners and revisions."),
+        "docs/plan/status.md": draft(f"{name} work status", "suite/plan/status", "pm",
+            "Initialization staged. The PM registers [requirements intake](../business/intake.json) "
+            "and ontology discovery separately. Record the work system and readiness receipt here through the Scribe."),
+        "docs/business/ontology.md": draft(f"{name} ontology", "suite/business/ontology", "po",
+            "The Product Owner approves terms after discovery. See [intake](intake.json)."),
+        WORKFLOW: (ROOT / "templates/framework.yml").read_text().replace("FRAMEWORK_REVISION", revision()).encode()
+    }
+
+
+def adopt(args, root):
+    target = (ROOT / LOCK).read_bytes()
+    pins = manifest(target)
+    lock, cfg = file(root, LOCK), file(root, CONFIG)
+    init = args.command == "init"
+    if cfg.exists() or not init:
+        c = config(cfg.read_bytes())
+        require(not args.name or args.name == c["name"], "Suite name conflicts with existing identity")
+    else:
+        c = config(encode(dict(schemaVersion=1, suiteId=str(uuid.uuid4()),
+                               name=args.name or root.name, technology={})))
+    files = templates(c["name"])
+    if args.command == "upgrade":
+        old = lock.read_bytes()
+        manifest(old)
+        change = {"suiteId": c["suiteId"], "from": digest(old), "to": digest(target)}
+        if not args.apply:
+            return change
+        require(args.input and not args.input.resolve().is_relative_to(root), "External decision required")
+        decision = json.loads(args.input.read_bytes(), object_pairs_hook=unique)
+        require(all(decision[k] == v for k, v in change.items()) and
+                re.fullmatch(r"[a-zA-Z0-9./-]+@[1-9][0-9]*", decision["decision"]), "Decision mismatch")
+        workflow = file(root, WORKFLOW)
+        require(re.sub(rb"ref: [a-f0-9]{40}", b"ref: PIN", workflow.read_text().encode()) ==
+                re.sub(rb"ref: [a-f0-9]{40}", b"ref: PIN", files[WORKFLOW]), "Review custom workflow first")
+        archive = file(root, "docs/plan/upgrades/" + change["from"] + ".json")
+        record = encode({**change, "decision": decision["decision"], "previous": old.decode()})
+        require(not archive.exists() or archive.read_bytes() == record, "Conflicting upgrade history")
+        require(lock.read_bytes() == old, "Baseline changed during upgrade")
+        write(archive, record)
+        write(workflow, files[WORKFLOW])
+        write(lock, target)
+        return {**change, "requalificationRequired": True}
+    if lock.exists():
+        require(manifest(lock.read_bytes()) == pins, "Pin mismatch. Review upgrade first")
+    ignore = file(root, ".gitignore")
+    rules = ignore.read_bytes() if ignore.exists() else b""
+    if IGNORE.encode() not in rules.splitlines():
+        rules += (b"\n" if rules and not rules.endswith(b"\n") else b"") + IGNORE.encode() + b"\n"
+    files.update({CONFIG: encode(c), LOCK: target, INTAKE: encode(inventory(root)), ".gitignore": rules})
+    if init:
+        for name in files:
+            path = file(root, name)
+            if path.exists():
+                require(path.is_file() and (name == ".gitignore" or path.read_bytes().strip()), f"Conflict: {name}")
+                if name == WORKFLOW:
+                    require(path.read_text() == files[name].decode(), "Review conflicting workflow")
+                if name == INTAKE:
+                    require(json.loads(path.read_bytes()) == inventory(root), "Review changed inputs with PO")
+    changes = []
+    for name, data in files.items():
+        path = file(root, name)
+        if init and (not path.exists() or name == ".gitignore" and path.read_bytes() != rules):
+            changes.append({"path": name, "before": digest(path.read_bytes()) if path.exists() else None,
+                            "after": digest(data)})
+            write(path, data)
+        require(path.read_bytes().strip(), f"Empty file: {name}")
+    require(json.loads((root / INTAKE).read_bytes()) == inventory(root), "Reconcile changed intake with PO")
+    require(IGNORE in ignore.read_text().splitlines(), "Private runtime exclusion missing")
+    require((root / WORKFLOW).read_text() == files[WORKFLOW].decode(), "Framework workflow mismatch")
+    if init:
+        for directory in (".agents", "docs/business/requirements", "docs/business/journeys", "docs/adr",
+                          "docs/design/system", "docs/design/components", "docs/design/verification", "src", "tests"):
+            file(root, directory).mkdir(parents=True, exist_ok=True)
+    return {"suiteId": c["suiteId"], "structure": "valid", "readiness": "unchecked",
+            "framework": revision(), "changes": changes}
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="vc framework", description=__doc__)
+    parser.add_argument("command", choices=("init", "doctor", "validate", "upgrade", "host", "qualify", "smoke", *HOST))
+    parser.add_argument("action", nargs="?")
+    parser.add_argument("--suite", type=Path, default=Path.cwd())
+    parser.add_argument("--name")
+    parser.add_argument("--input", type=Path)
+    parser.add_argument("--checkouts", type=Path)
+    parser.add_argument("--application", type=Path, help="Explicit executable for a disposable application smoke test")
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    if args.command == "init" and not args.name and not args.json and sys.stdin.isatty() and not (args.suite / CONFIG).exists():
+        args.name = input(f"Suite name [{args.suite.resolve().name}] ").strip()
+    root = args.suite.resolve()
+    command = args.command
+    try:
+        require(sys.version_info >= (3, 10), "Requires Python 3.10+")
+        require(not args.action or command in ("host", "qualify"), "Unexpected action")
+        require(not args.apply or command == "upgrade", "--apply requires upgrade")
+        if command == "doctor":
+            result = {x: shutil.which(x) for x in ("git", "dotnet", "pwsh")}
+            result.update(python=sys.version.split()[0], bundle=str(ROOT), revision=revision())
+            require(result["git"], "Git missing")
+            if (root / CONFIG).exists():
+                result.update(adopt(args, root))
+        elif command in ("init", "validate", "upgrade"):
+            result = adopt(args, root)
+        elif command == "smoke":
+            require(bool(args.checkouts) != bool(args.application), "Choose --checkouts or --application")
+            if args.application:
+                adopt(args, root)
+                cmd = [args.application.resolve(strict=True)]
+            else:
+                cmd = [sys.executable, ROOT / "tools/smoke.py", "--checkouts", args.checkouts.resolve()]
+            run = subprocess.run(cmd, cwd=root, stdout=sys.stderr if args.json else None,
+                                 env={k: v for k, v in os.environ.items() if not k.startswith("VC_RUNTIME_")})
+            require(run.returncode == 0, "Smoke failed")
+            result = {"smoke": "passed"}
+        else:
+            if command not in ("stop", "pause", "status") and not (
+                    command == "host" and args.action in ("audit", "hold", "tick", "stop", "pause", "status")):
+                adopt(args, root)
+            agentic = ROOT / "agentic"
+            if not agentic.exists():
+                agentic = ROOT / "upstream/agentic"
+                pin = manifest((ROOT / LOCK).read_bytes())["repositories"]["agentic"]["revision"]
+                require(agentic.is_dir() and subprocess.check_output(
+                    ["git", "-C", agentic, "rev-parse", "HEAD"], text=True).strip() == pin,
+                    "Install the runtime bundle or supply the pinned upstream/agentic checkout")
+                require(not subprocess.check_output(
+                    ["git", "-C", agentic, "status", "--porcelain"]), "Dirty runtime checkout")
+            script = "qualify" if command == "qualify" else "host"
+            action = args.action or ("check" if command == "qualify" else command)
+            require(action != "host", "Supply a host action")
+            cmd = [sys.executable, "-E", "-s", agentic / "runtime" / (script + ".py"), action, "--suite", root]
+            if args.input:
+                cmd.extend(["--input", args.input])
+            return subprocess.call(cmd)
+        print(json.dumps(result, indent=None if args.json else 2))
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
+        print(json.dumps({"error": str(error)}))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

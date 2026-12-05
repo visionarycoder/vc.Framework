@@ -55,6 +55,47 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
+          dotnet-version: 8.0.x
           global-json-file: upstream/ifx/global.json
       - name: Exercise the pinned combination
         run: python tools/smoke.py --checkouts upstream
+      - name: Package the tested combination
+        run: python tools/bundle.py --checkouts upstream --output artifacts
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vc-framework
+          path: artifacts/
+          if-no-files-found: error
+
+  cli:
+    needs: smoke
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: vc-framework
+          path: artifacts
+      - name: Verify and install the bundled tool
+        shell: bash
+        run: |
+          (cd artifacts && sha256sum -c SHA256SUMS)
+          dotnet tool install vc.Framework --source artifacts --tool-path installed
+      - name: Test source CLI
+        run: python tests/test_framework.py
+      - name: Test installed CLI
+        shell: pwsh
+        run: |
+          $env:VC_TEST_TOOL = (Get-Command ./installed/vc).Source
+          python tests/test_framework.py

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tested component revisions",
+  "type": "object",
+  "required": ["schemaVersion", "repositories"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "repositories": {
+      "type": "object",
+      "required": ["governance", "ifx", "agentic"],
+      "additionalProperties": false,
+      "properties": {
+        "governance": {"$ref": "#/$defs/pin", "properties": {"repository": {"const": "visionarycoder/vc.Governance"}}},
+        "ifx": {"$ref": "#/$defs/pin", "properties": {"repository": {"const": "visionarycoder/vc.Ifx"}}},
+        "agentic": {"$ref": "#/$defs/pin", "properties": {"repository": {"const": "visionarycoder/vc.Agentic"}}}
+      }
+    }
+  },
+  "$defs": {
+    "pin": {
+      "type": "object",
+      "required": ["repository", "revision"],
+      "properties": {"revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"}}
+    }
+  }
+}

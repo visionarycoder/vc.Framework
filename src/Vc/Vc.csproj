@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>vc</ToolCommandName>
+    <PackageId>vc.Framework</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Adopt and operate a vc.Framework application suite.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <PackageReference Include="Spectre.Console" Version="0.50.0" />
+    <Content Pack="false" Include="../../tools/*.py;../../framework-lock.json;../../templates/**/*;../../schemas/*.json;../../docs/*.md">
+      <Link>%(Identity)</Link>
+      <TargetPath>$([System.String]::Copy('%(Identity)').Substring(6))</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Pack="false" Include="$(Bundle)/**/*" Condition="'$(Bundle)' != ''" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
