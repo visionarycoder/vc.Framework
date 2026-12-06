@@ -28,14 +28,14 @@ The smoke command builds the pinned Ifx and Governance sources and supplies thei
 
 ## Governance Validator for developers
 
-Governance 2.18.3 packages the `vc-governance-validator` command as the `vc.Governance.Validator` .NET tool. Obtain the `governance-validator-tool` artifact from the successful CI run for the adopted Governance commit. Extract its package to a local feed. Create a tool manifest with `dotnet new tool-manifest` if the consuming repository needs one.
+Governance 2.18.4 packages the `vc-governance-validator` command as the `vc.Governance.Validator` .NET tool. Obtain the `governance-validator-tool` artifact from the successful CI run for the adopted Governance commit. Extract its package to a local feed. Create a tool manifest with `dotnet new tool-manifest` if the consuming repository needs one.
 
 ~~~powershell
-dotnet tool install vc.Governance.Validator --version 2.18.3 --add-source 'C:\Packages'
+dotnet tool install vc.Governance.Validator --version 2.18.4 --add-source 'C:\Packages'
 dotnet tool run vc-governance-validator -- --help
 ~~~
 
-The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/304f642a114249a980562e0b7512628a24336d91/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
+The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/9a0af4072e7c2c7fed38000985af955ef1ef1803/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
 
 ## Protected deployment
 
