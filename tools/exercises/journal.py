@@ -28,6 +28,9 @@ class Journal:
                        "logical-software-integrity/change-set.lsi.json"):
             path = gov / "templates" / source
             (self.evidence / path.name).write_bytes(path.read_bytes())
+        ontology = Path("docs/business/ontology.md")
+        (self.evidence / ontology).parent.mkdir(parents=True)
+        (self.evidence / ontology).write_bytes((gov / "templates/project-delivery" / ontology).read_bytes())
         self.call("init", *self.identity)
         self.call("activate", *self.identity, 0)
 
@@ -58,7 +61,7 @@ class Journal:
             control.write_bytes(json.dumps(dict(Suite=self.identity[0], Launch=self.identity[1],
                 Generation=change["Generation"], Manager="manager", Item=item, Kind=kind, Worker="developer",
                 Execution=execution, RequestHash=digest(action), Held=held, Receipts=receipts,
-                Digests={p.name: digest(p) for p in self.evidence.iterdir()})).encode())
+                Digests={p.name: digest(p) for p in self.evidence.iterdir() if p.is_file()})).encode())
             return self.call("advance", action, control, self.evidence, reject=reject)
 
     def progress(self, item, count, **kwargs):
