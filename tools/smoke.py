@@ -51,7 +51,8 @@ def main():
         f"-p:GovernanceAssembly={validator / 'bin/Release/net8.0/GovernanceValidator.dll'}")
     run(agentic, sys.executable, "tests/delivery_smoke.py", str(governance))
     run(agentic, sys.executable, "tests/runtime_smoke.py", str(governance),
-        str(validator / "bin/Release/net8.0/GovernanceValidator.dll"))
+        str(validator / "bin/Release/net8.0/GovernanceValidator.dll"),
+        str(agentic / "samples/delivery/bin/Release/net10.0/Delivery.dll"))
 
 
 if __name__ == "__main__":

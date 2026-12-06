@@ -7,12 +7,12 @@ tags: [framework, software-delivery]
 
 [![Framework integration smoke test](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml/badge.svg?branch=main)](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml)
 
-vc.Framework defines a tested combination of Governance, Agentic, and Ifx for delivering an application suite. The Framework CLI project version is **0.2.1**. The [compatibility manifest](framework-lock.json) records the exact source commits for the baseline below.
+vc.Framework defines a tested combination of Governance, Agentic, and Ifx for delivering an application suite. The Framework CLI project version is **0.2.2**. The [compatibility manifest](framework-lock.json) records the exact source commits for the baseline below.
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/ab678cda45017126c8a7491ae5ba6f49b78d98ec) | 2.18.2 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/261a7420d38331b37f7df3c8dacddaec0b79bcb6) | 1.10.1 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/304f642a114249a980562e0b7512628a24336d91) | 2.18.3 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/6ce37dea0577dfc768f77a5abfc8e5aaea979bf5) | 1.10.2 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
 | [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/82ff4ac5f26685335856064f275e651afd7e14c6) | 5.0.4 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
 
 1. [Build and verify the pinned sources](docs/distribution.md).

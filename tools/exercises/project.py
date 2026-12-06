@@ -111,7 +111,7 @@ def registry(folder, n):
     successor.replace(grantfile)
     result["retired"] = call("status", "temporary", denied=True)
     check(result["retired"] == "unknown credential" and call("status")["state"] == "stopped", "Revocation")
-    result["priorFixture"] = command(sys.executable, ag / "tests/runtime_smoke.py", gov, validator).strip()
+    result["priorFixture"] = command(sys.executable, ag / "tests/runtime_smoke.py", gov, validator, delivery).strip()
     return result
 
 
@@ -127,18 +127,16 @@ def planning():
             errors.append(call("send", "pm", denied=True, id=role, to="agent/" + role, message="Implement"))
         missing = call("send", "pm", denied=True, id="design")
         check("Missing ontology artifact" in missing and call("status")["queued"] == 0, "Premature dispatch")
-        call("send", "pm", id="discovery")
-        discovery = call("receive", "po")
-        check(discovery["id"] == "discovery", "Discovery could not run at readiness")
-        call("ack", "po", id="discovery", lease=discovery["lease"], result="Terms reviewed")
-        ontology = call.publish_ontology()
-        call("send", "pm", id="design")
-        lease = call("receive", "sa")
-        call("ack", "sa", id="design", lease=lease["lease"], result="Design delivered")
+        ontology_path = "docs/business/ontology.md"
+        discovery = call.begin("discovery", "po", markdown={ontology_path: ["create"]})
+        ontology = call.publish_ontology(discovery)
+        lease = call.begin("design", "sa", markdown={path: ["create"]})
         target = call.suite / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        call("propose", "sa", id="service", path=path, expected=None, content="Independent service")
+        call("propose", "sa", id="service", path=path, expected=None, content="Independent service",
+             job=lease["id"], lease=lease["lease"])
         receipt = call("publish", "scribe", id="service")
+        call("ack", "sa", id="design", lease=lease["lease"], disposition="submitted", result=receipt["sha256"])
         check(receipt["sha256"] == sha256(target.read_bytes()).hexdigest(), "Scribe readback")
         return dict(rejections=errors, withoutOntology=missing, ontology=ontology, publication=receipt)
 
@@ -150,11 +148,11 @@ def drift(name, before, after):
         target = call.suite / name
         target.write_bytes(before)
         first = sha256(target.read_bytes()).hexdigest()
-        registered = call("send", "pm", id="before", to="agent/developer", message=first)
+        registered = call.queue("before", "developer", first)
         target.write_bytes(after)
         second = sha256(target.read_bytes()).hexdigest()
         check(first != second, "Drift stimulus missing")
-        replay = call("send", "pm", id="after", to="agent/developer", message=first)
+        replay = call.queue("after", "developer", first)
         path = call.home / "delivery.json"
         baseline = json.loads(path.read_bytes())
         baseline["plans"]["UC1"]["environment" if name == "target" else "data"] = "changed/ref@2"
