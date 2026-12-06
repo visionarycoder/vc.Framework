@@ -22,7 +22,7 @@ recovery = ag / ".agents/skills/harness-qualification/scripts/recovery.py"
 
 
 @contextmanager
-def trial(documents=None, start=True, gate="planned", name="orders", ontology=True, **options):
+def trial(documents=None, start=True, gate="planned", name="orders", ontology=True, extra_workers=(), **options):
     """Each operation authenticates in a new process against one temporary host."""
     f = HarnessQualificationTests()
     f.setUp()
@@ -42,7 +42,8 @@ def trial(documents=None, start=True, gate="planned", name="orders", ontology=Tr
         write(home / "delivery.json", record)
         write(suite / "framework.json", dict(suiteId=name))
         write(suite / "framework-lock.json", {"repositories": {"governance": {"revision": "fixture"}}})
-        roles = "ceo pm auditor supervisor scribe po sa developer ta ea test-developer".split()
+        roles = ["ceo", "pm", "auditor", "supervisor", "scribe", "po", "sa", "developer", "ta", "ea",
+                 "test-developer", *extra_workers]
         tokens = {r: secrets.token_hex(32) for r in roles}
         publication, = record["ontologies"]
         ontology_path = publication["path"]

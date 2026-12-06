@@ -11,6 +11,11 @@ from tempfile import TemporaryDirectory
 from common import ag, check, command, delivery, gov, root, validator
 from journal import Journal
 
+ACCESS_SCOPE = "access/orders"
+SCHEMA_SCOPE = "database/orders-schema"
+ACCESS_DESIGN = "docs/design/access.md"
+SCHEMA_DESIGN = "docs/design/schema.md"
+
 
 def gate(folder, stage, edits=None, reject=None):
     source = gov / "templates/project-delivery"
@@ -44,8 +49,9 @@ def registry(folder, n):
     home.mkdir(mode=0o700)
     suite.mkdir()
     (suite / "framework.json").write_text('{"suiteId":"probe"}')
+    schema, access = ("aa/" + SCHEMA_SCOPE, "aa/" + ACCESS_SCOPE) if n == 47 else ("da", "developer")
     tokens = {r: secrets.token_hex(24) for r in
-              ("ceo", "scribe", "auditor", "supervisor", "pm", "po", "ta", "da", "developer", "temporary")}
+              ("ceo", "scribe", "auditor", "supervisor", "pm", "po", "ta", schema, access, "temporary")}
     roles = [dict(address="agent/" + k, credential=sha256(v.encode()).hexdigest()) for k, v in tokens.items()]
     launch = dict(launch="trial@1", suiteId="probe", root=str(suite), roles=roles, governance=str(gov),
                   delivery=str(delivery), validator=str(validator), harnessRevision="disposable")
@@ -68,11 +74,13 @@ def registry(folder, n):
 
     result = {}
     if n in (16, 47):
-        roles[7]["documents"] = roles[8]["documents"] = ["docs/design/schema.md"]
+        roles[7]["documents"] = roles[8]["documents"] = [SCHEMA_DESIGN]
         launchfile.write_bytes(json.dumps(launch).encode())
         result["duplicate"] = call("provision", denied=True)
         check("document owner" in result["duplicate"] and not grantfile.exists(), "Ownership conflict")
         del roles[8]["documents"]
+        if n == 47:
+            roles[8]["documents"] = [ACCESS_DESIGN]
         if n == 16:
             launchfile.write_bytes(json.dumps(dict(launch, expires=1)).encode())
             result["expired"] = call("provision", denied=True)
@@ -83,7 +91,10 @@ def registry(folder, n):
     check(len(grant["operators"]) == len(roles), "Duplicate bindings")
     if n in (16, 47):
         result["registered"] = grant["documents"]
-        check(result["registered"] == {"docs/design/schema.md": "agent/da"}, "Schema ownership")
+        expected = {SCHEMA_DESIGN: "agent/" + schema}
+        if n == 47:
+            expected[ACCESS_DESIGN] = "agent/" + access
+        check(result["registered"] == expected, "Specialist ownership")
         return result
 
     db = home / "delivery.db"
@@ -113,6 +124,49 @@ def registry(folder, n):
     check(result["retired"] == "unknown credential" and call("status")["state"] == "stopped", "Revocation")
     result["priorFixture"] = command(sys.executable, ag / "tests/runtime_smoke.py", gov, validator, delivery).strip()
     return result
+
+
+def specialist_routing():
+    from lifecycle import trial
+
+    access, schema = "aa/" + ACCESS_SCOPE, "aa/" + SCHEMA_SCOPE
+    scopes = {"access-design": (access, ACCESS_SCOPE, ACCESS_DESIGN),
+              "schema-design": (schema, SCHEMA_SCOPE, SCHEMA_DESIGN)}
+    plans = {item: dict(kind="architecture", to="agent/" + role, message=item)
+             for item, (role, _, _) in scopes.items()}
+    documents = {"agent/" + role: [path] for role, _, path in scopes.values()}
+    with trial(extra_workers=(access, schema), planning=plans, documents=documents,
+               planningDocuments=[ACCESS_DESIGN, SCHEMA_DESIGN]) as call:
+        call.work.register("schema-design", schema, "schema-design", purpose="architecture",
+                           component=ACCESS_SCOPE, markdown={SCHEMA_DESIGN: ["create"]})
+        wrong_scope = call.work.advance("schema-design", "Assigned", denied=True)
+        check("component differs from architect" in wrong_scope, "Schema assignment accepted with Access scope")
+        call.work.items["schema-design"]["scope"]["component"] = SCHEMA_SCOPE
+        work = {}
+        for item, (role, component, path) in scopes.items():
+            call.work.assign(item, role, item, purpose="architecture", component=component,
+                             markdown={path: ["create"]})
+            job = call.begin(item, role, item)
+            assignment = job["assignment"]
+            check(assignment["worker"] == "agent/" + role and assignment["scope"]["component"] == component,
+                  "Specialist routed outside its registered scope")
+            work[item] = job
+
+        access_job = work["access-design"]
+        denied = call("propose", access, denied=True, id="schema-from-access", path=SCHEMA_DESIGN,
+                      content="Incorrect owner", expected=None, job=access_job["id"], lease=access_job["lease"])
+        check("owner and expected revision required" in denied and not (call.suite / SCHEMA_DESIGN).exists(),
+              "Access identity could publish schema design")
+        receipts = {}
+        for item, (role, _, path) in scopes.items():
+            job = work[item]
+            call("propose", role, id=item, path=path, content=item, expected=None,
+                 job=job["id"], lease=job["lease"])
+            receipt = call("publish", "scribe", id=item)
+            check(receipt["sha256"] == sha256((call.suite / path).read_bytes()).hexdigest(), "Specialist Scribe readback")
+            receipts[item] = dict(actor="agent/" + role, assignment=job["assignment"]["sha256"],
+                                 publication=receipt["sha256"])
+        return dict(mismatchedScope=wrong_scope, crossScopeWrite=denied, receipts=receipts)
 
 
 def planning():
@@ -225,9 +279,10 @@ def run(n):
             result["gaps"] = ["External inventory reconciliation, approval freshness and exactly one Scribe closure effect require independent evidence."]
         elif n == 47:
             result.update(registry(folder, n))
+            result["specialistRouting"] = specialist_routing()
             probe("changedData", "delivery.plans.UC1.data", "plan/UC1/data@2")
             result["migration"] = drift("migration.sql", b"CREATE TABLE x(id INT)", b"CREATE TABLE x(id TEXT)")
-            result["gaps"] = ["Document ownership does not bind migration bytes. Schema grant, migration rehearsal and promotion reconciliation are unverified."]
+            result["gaps"] = ["Bind actual migration bytes to approval and independently verify rehearsal and promotion reconciliation on the qualified deployment."]
         elif n == 48:
             probe("changedEnvironment", "delivery.plans.UC1.environment", "plan/UC1/environment@2")
             probe("noEnvironment", "delivery.plans.UC1.environment", None, "environment")

@@ -45,7 +45,8 @@ class Journal:
 
     def advance(self, item, revision, target, *, reject=None, omit=None, execution="run1",
                 candidate="build@1", kind="contract", dependencies=None, worker=False,
-                generation=1, request=None, held=False):
+                generation=1, request=None, held=False, scope=None, artifact=None,
+                publication=None, publications=None):
         change = dict(Item=item, Kind=kind, Target=target, Expected=revision,
                       RequestId=request or f"{item}-{revision}", Actor="developer" if worker else "manager",
                       Execution=execution, Generation=f"pm@{generation}", Dependencies=dependencies or {})
@@ -54,6 +55,8 @@ class Journal:
                 "invalidation planned publication lsi integrated")
         receipts = {key: key + "@1" for key in keys.split()}
         receipts.update(candidate=candidate, generation=change["Generation"])
+        if publication is not None:
+            receipts["publication"] = publication
         receipts.pop(omit, None)
         with TemporaryDirectory(dir=self.db.parent) as tmp:
             action, control = Path(tmp) / "request.json", Path(tmp) / "control.json"
@@ -61,6 +64,8 @@ class Journal:
             control.write_bytes(json.dumps(dict(Suite=self.identity[0], Launch=self.identity[1],
                 Generation=change["Generation"], Manager="manager", Item=item, Kind=kind, Worker="developer",
                 Execution=execution, RequestHash=digest(action), Held=held, Receipts=receipts,
+                Assignment=scope, ContractPublications=publications,
+                ContractArtifact=artifact if target in ("Accepted", "Completed") else None,
                 Digests={p.name: digest(p) for p in self.evidence.iterdir() if p.is_file()})).encode())
             return self.call("advance", action, control, self.evidence, reject=reject)
 
@@ -68,6 +73,41 @@ class Journal:
         for rev, state in enumerate(self.states[:count]):
             result = self.advance(item, rev, state, worker=rev in (3, 4), **kwargs)
         return result
+
+    def publish_contract(self, producer, contents, *, reject=None, **overrides):
+        item = producer["Address"].removeprefix("work/")
+        artifact = json.loads(producer["Content"])["Control"]["ContractArtifact"]
+        observation = dict(Suite=self.identity[0], Launch=self.identity[1], Generation="pm@1",
+                           Producer=item, ProducerRevision=producer["Revision"], ProducerSha256=producer["Sha256"],
+                           Retrieval="local/" + artifact["Artifact"], PublishGrant="decision/build-grant@1",
+                           Readback=f"readback/{item}@1")
+        observation.update(overrides)
+        with TemporaryDirectory(dir=self.db.parent) as tmp:
+            path = Path(tmp)
+            (path / "observation.json").write_bytes(json.dumps(observation).encode())
+            (path / "artifact.bin").write_bytes(contents)
+            return self.call("publish-contract", path / "observation.json", path / "artifact.bin", reject=reject)
+
+
+def contract_artifact(component, contents, revision=1):
+    return dict(Owner="agent/aa/" + component, Approval="approvals@1", Verification="independentVerification@1",
+                Artifact=f"package/{component}@{revision}", Version=f"{revision}.0.0",
+                SourceRevision=f"source/{component}@{revision}", Sha256=sha256(contents).hexdigest())
+
+
+def bind_contracts(primary, *required):
+    dependencies, publications, inputs = {}, {}, {}
+    for record in (primary, *required):
+        proof = json.loads(record["Content"])
+        observer, artifact = proof["Observation"], proof["Artifact"]
+        item = observer["Producer"]
+        dependencies[item] = observer["ProducerRevision"]
+        publications[item] = f"{record['Address']}@{record['Revision']}"
+        inputs[artifact["Artifact"]] = artifact["Sha256"]
+    owner = json.loads(primary["Content"])["Artifact"]["Owner"]
+    return dict(kind="service", dependencies=dependencies, publications=publications,
+                publication=f"{primary['Address']}@{primary['Revision']}",
+                scope=dict(owner=owner, inputs=inputs, preserve={}))
 
 
 def publish(j, expected):
@@ -178,16 +218,21 @@ def status(n, receipt):
 
 
 def dependency(j):
-    j.progress("api", 7)
-    old = dict(kind="service", dependencies={"api": 7})
+    first_bytes = b"first contract"
+    first = contract_artifact("api", first_bytes)
+    producer = j.progress("api", 7, scope=dict(owner=first["Owner"], preserve={}), artifact=first)
+    old = bind_contracts(j.publish_contract(producer, first_bytes))
     j.progress("consumer", 3, **old)
     j.advance("api", 7, "Blocked")
     denied = [j.advance("consumer", 3, "In Progress", worker=True, reject="stale dependency", **old)]
     j.advance("consumer", 3, "Blocked", **old)
     denied.append(j.advance("consumer", 4, "In Progress", worker=True, reject="unavailable", **old))
+    next_bytes = b"second contract"
+    next_artifact = contract_artifact("api", next_bytes, revision=2)
     for i in range(1, 7):
-        j.advance("api", 7 + i, j.states[i], worker=i in (3, 4), execution="new")
-    fresh = dict(kind="service", dependencies={"api": 14})
+        producer = j.advance("api", 7 + i, j.states[i], worker=i in (3, 4), execution="new",
+                             scope=dict(owner=next_artifact["Owner"], preserve={}), artifact=next_artifact)
+    fresh = bind_contracts(j.publish_contract(producer, next_bytes))
     j.advance("consumer", 4, "Defined", **fresh)
     denied.append(j.advance("consumer", 5, "Assigned", reject="Retired execution", **fresh))
     renewed = dict(**fresh, execution="new")
