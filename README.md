@@ -11,9 +11,9 @@ vc.Framework defines a tested combination of Governance, Agentic, and Ifx for de
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/d01f55febd78c599c6d594c147f571d100d29fbe) | 2.18.2 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/ab678cda45017126c8a7491ae5ba6f49b78d98ec) | 2.18.2 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
 | [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/261a7420d38331b37f7df3c8dacddaec0b79bcb6) | 1.10.1 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
-| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/a1aeb06f5db3c30761305ade602834d89800bf5a) | 5.0.4 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/82ff4ac5f26685335856064f275e651afd7e14c6) | 5.0.4 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
 
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
