@@ -21,7 +21,7 @@ recovery = ag / ".agents/skills/harness-qualification/scripts/recovery.py"
 
 
 @contextmanager
-def trial(documents=None, start=True, gate="planned", name="orders", **options):
+def trial(documents=None, start=True, gate="planned", name="orders", ontology=True, **options):
     """Each operation authenticates in a new process against one temporary host."""
     f = HarnessQualificationTests()
     f.setUp()
@@ -43,7 +43,10 @@ def trial(documents=None, start=True, gate="planned", name="orders", **options):
         write(suite / "framework-lock.json", {"repositories": {"governance": {"revision": "fixture"}}})
         roles = "ceo pm auditor supervisor scribe po sa developer ta ea test-developer".split()
         tokens = {r: secrets.token_hex(32) for r in roles}
+        publication, = record["ontologies"]
+        ontology_path = publication["path"]
         owners = {path: actor for actor, paths in (documents or {}).items() for path in paths}
+        owners.setdefault(ontology_path, "agent/po")
         for path in owners:
             check((suite / path).resolve().is_relative_to(suite), "External trial document")
             (suite / path).parent.mkdir(parents=True, exist_ok=True)
@@ -69,13 +72,20 @@ def trial(documents=None, start=True, gate="planned", name="orders", **options):
             proc = subprocess.run(args, env=env, text=True, stderr=subprocess.PIPE, timeout=45,
                                   stdout=subprocess.DEVNULL if lose_reply else subprocess.PIPE)
             check(proc.returncode == int(denied) and not proc.stderr,
-                  f"{action} unexpected exit {proc.returncode}: {proc.stderr}")
+                  f"{action} unexpected exit {proc.returncode}: {proc.stdout} {proc.stderr}")
             if lose_reply:
                 return None
             value = json.loads(proc.stdout)
             return value["error"] if denied else value
 
-        call.suite, call.home = suite, home
+        def publish_ontology():
+            content = (templates / ontology_path).read_bytes().decode("utf-8")
+            call("propose", "po", id=publication["publication"], path=ontology_path, content=content, expected=None)
+            receipt = call("publish", "scribe", id=publication["publication"])
+            check(receipt["sha256"] == publication["sha256"], "Ontology publication mismatch")
+            return receipt
+
+        call.suite, call.home, call.publish_ontology = suite, home, publish_ontology
         call("init")
         call("prepare", tool="qualify")
         f.cases = json.loads(f.report.read_bytes())["cases"]
@@ -86,6 +96,8 @@ def trial(documents=None, start=True, gate="planned", name="orders", **options):
               **{k + "Sha256": digest(v) for k, v in paths.items()}))
         if start:
             call("start")
+            if ontology:
+                call.publish_ontology()
         yield call
     finally:
         f.doCleanups()

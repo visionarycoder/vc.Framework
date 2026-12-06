@@ -28,7 +28,7 @@ def gate(folder, stage, edits=None, reject=None):
     scope.write_bytes(json.dumps(docs["scope"]).encode())
     docs["delivery"]["scopeSha256"] = sha256(scope.read_bytes()).hexdigest()
     record.write_bytes(json.dumps(docs["delivery"]).encode())
-    proc = subprocess.run(["dotnet", validator, "--delivery", stage, scope, record],
+    proc = subprocess.run(["dotnet", validator, "--delivery", stage, scope, record, source],
                           capture_output=True, text=True, timeout=30)
     check(proc.returncode in (0, 1) and (proc.returncode == 0 or "Delivery check failed:" in proc.stderr),
           proc.stderr)
@@ -118,12 +118,20 @@ def registry(folder, n):
 def planning():
     from lifecycle import trial
     path = "docs/design/service.md"
-    plan = {"design": dict(kind="architecture", to="agent/sa", message="Design service")}
-    with trial(gate="ready", planning=plan, planningDocuments=[path], documents={"agent/sa": [path]}) as call:
+    plan = {"design": dict(kind="architecture", to="agent/sa", message="Design service"),
+            "discovery": dict(kind="discovery", to="agent/po", message="Review business terms")}
+    with trial(gate="ready", ontology=False, planning=plan, planningDocuments=[path],
+               documents={"agent/sa": [path]}) as call:
         errors = [call("send", "pm", denied=True, id="design", message="Change code")]
         for role in ("developer", "test-developer"):
             errors.append(call("send", "pm", denied=True, id=role, to="agent/" + role, message="Implement"))
-        check(call("status")["queued"] == 0, "Premature dispatch")
+        missing = call("send", "pm", denied=True, id="design")
+        check("Missing ontology artifact" in missing and call("status")["queued"] == 0, "Premature dispatch")
+        call("send", "pm", id="discovery")
+        discovery = call("receive", "po")
+        check(discovery["id"] == "discovery", "Discovery could not run at readiness")
+        call("ack", "po", id="discovery", lease=discovery["lease"], result="Terms reviewed")
+        ontology = call.publish_ontology()
         call("send", "pm", id="design")
         lease = call("receive", "sa")
         call("ack", "sa", id="design", lease=lease["lease"], result="Design delivered")
@@ -132,7 +140,7 @@ def planning():
         call("propose", "sa", id="service", path=path, expected=None, content="Independent service")
         receipt = call("publish", "scribe", id="service")
         check(receipt["sha256"] == sha256(target.read_bytes()).hexdigest(), "Scribe readback")
-        return dict(rejections=errors, publication=receipt)
+        return dict(rejections=errors, withoutOntology=missing, ontology=ontology, publication=receipt)
 
 
 def drift(name, before, after):
@@ -197,6 +205,8 @@ def run(n):
             probe("failure", "delivery.runs.UC1.recovery.outcome", "failed", "passing recovery")
             result["gaps"] = ["DevOps authority, failed deployment and independent rollback on an authorized target require a deployment adapter."]
         elif n == 42:
+            probe("missingDomain", "scope.outcomes.UC1.ontologyDomains", ["returns"], "exact approved business domains")
+            probe("missingPublication", "delivery.ontologies", None, "Missing approved ontology publications")
             probe("missing", "delivery.reviews.data", None, "review IDs")
             probe("exclusion", "delivery.reviews.regulatory.reason", None, "reason")
             probe("unresolved", "delivery.reviews.performance.status", "unresolved", "Unresolved")

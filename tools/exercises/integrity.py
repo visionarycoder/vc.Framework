@@ -22,12 +22,14 @@ def verify(path, manifest, expected=None):
 def ontology(path, manifest):
     from lifecycle import trial
     name = "docs/business/ontology.md"
-    with trial(documents={"agent/po": [name]}) as call:
+    with trial(gate="ready", ontology=False) as call:
         target = call.suite / name
         target.parent.mkdir(parents=True, exist_ok=True)
         intake = call("init", "ceo")["intake"]
         check(intake == ["ontology", "requirements"], "Duplicate PO intake")
-        proposal = dict(path=name, expected=None, content="Term revision two")
+        content = (gov / "templates/project-delivery" / name).read_text(encoding="utf-8")
+        content = content.replace("version: 1.0.0", "version: 1.0.1").replace("Revision: 1", "Revision: 2", 1)
+        proposal = dict(path=name, expected=None, content=content)
         denied = call("propose", "sa", denied=True, id="proposal", **proposal)
         check(not target.exists(), "SA changed the ontology")
         call("propose", "po", id="approved", **proposal)

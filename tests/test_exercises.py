@@ -38,7 +38,8 @@ class Exercises(unittest.TestCase):
                 self.assertFalse(result.stdout)
 
     def test_review_and_gap_are_distinct(self):
-        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 2, "blocked"), ("Q45", 0, "review-required")):
+        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 2, "blocked"), ("Q42", 2, "blocked"),
+                                 ("Q45", 0, "review-required")):
             result = self.invoke("--driver", request=self.request(key))
             self.assertEqual(result.returncode, code, f"{key} {result.stderr or result.stdout}")
             trace = json.loads(result.stdout)
@@ -46,6 +47,9 @@ class Exercises(unittest.TestCase):
             self.assertNotIn("decision", trace)
             if code:
                 self.assertTrue(trace["effects"]["gaps"])
+                if key == "Q42":
+                    self.assertIn("Missing ontology artifact", trace["effects"]["withoutOntology"])
+                    self.assertRegex(trace["effects"]["ontology"]["sha256"], "^[0-9a-f]{64}$")
             else:
                 receipts = trace["effects"]["confirmed"]
                 self.assertEqual([r["revision"] for r in receipts], ["1", "2"])
