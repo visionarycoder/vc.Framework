@@ -25,6 +25,8 @@ The driver reads the adopted onboarding table and rejects missing or duplicate r
 | Q19–Q20, Q22, Q30, Q45–Q46, Q50–Q53 | Scribe, journal conflicts, authority, publication and reconstruction |
 | Q26–Q29, Q31–Q32 | Plan reuse, debt, extraction and contract publication |
 
+Q10 proves integration completion and promotion against the exact independently verified release artifact bytes. It denies missing or changed bytes even when the original candidate receipt still matches. The installed host supplies authenticated observer identity, authorized external promotion and destination readback.
+
 Q42 exercises discovery at readiness, rejects design dispatch without a current published ontology, and retries the registered design after Product Owner approval and Scribe publication. It also checks domain coverage and required terminology evidence.
 
 Q26 opens an increment after an approved Surface Area review, challenges incomplete and duplicate plans, and exercises scoped writes against current approval and source revisions. It covers the production, test, infrastructure, and generated-file cases and verifies that denied effects preserve the checkout. Q49 checks the allowed Client-to-Manager boundary against the pinned Ifx source. Q53 checks that missing or changed artifact bytes prevent reconstruction.

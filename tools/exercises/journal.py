@@ -46,7 +46,7 @@ class Journal:
     def advance(self, item, revision, target, *, reject=None, omit=None, execution="run1",
                 candidate="build@1", kind="contract", dependencies=None, worker=False,
                 generation=1, request=None, held=False, scope=None, artifact=None,
-                publication=None, publications=None):
+                publication=None, publications=None, release_artifact=None):
         change = dict(Item=item, Kind=kind, Target=target, Expected=revision,
                       RequestId=request or f"{item}-{revision}", Actor="developer" if worker else "manager",
                       Execution=execution, Generation=f"pm@{generation}", Dependencies=dependencies or {})
@@ -66,6 +66,7 @@ class Journal:
                 Execution=execution, RequestHash=digest(action), Held=held, Receipts=receipts,
                 Assignment=scope, ContractPublications=publications,
                 ContractArtifact=artifact if target in ("Accepted", "Completed") else None,
+                ReleaseArtifact=release_artifact if target in ("Accepted", "Completed") else None,
                 Digests={p.name: digest(p) for p in self.evidence.iterdir() if p.is_file()})).encode())
             return self.call("advance", action, control, self.evidence, reject=reject)
 
