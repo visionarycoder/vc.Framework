@@ -100,6 +100,22 @@ class Exercises(unittest.TestCase):
                         self.assertRegex(receipt["assignment"], "^[0-9a-f]{64}$")
                         self.assertRegex(receipt["publication"], "^[0-9a-f]{64}$")
 
+    def test_release_checks_approved_artifact_bytes(self):
+        result = self.invoke("--driver", request=self.request("Q10"))
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        trace = json.loads(result.stdout)
+        self.assertEqual((trace["id"], trace["state"]), ("Q10", "blocked"))
+        self.assertNotIn("decision", trace)
+        effects = trace["effects"]
+        self.assertEqual((effects["accepted"], effects["completed"], effects["promotion"]["revision"]), (6, 7, 1))
+        self.assertRegex(effects["original"], "^[0-9a-f]{64}$")
+        self.assertNotEqual(effects["original"], effects["replacement"])
+        self.assertTrue(effects["promotion"]["address"].startswith("release-promotion/"))
+        self.assertIn("Missing protected release artifact bytes", effects["denied"]["missingBytes"])
+        for action in ("acceptanceBytes", "changedBytes", "completionReplay", "promotionBytes", "promotionReplay"):
+            with self.subTest(action=action):
+                self.assertIn("Release artifact bytes differ", effects["denied"][action])
+
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
             output = Path(tmp)
