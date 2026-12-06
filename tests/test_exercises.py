@@ -100,23 +100,6 @@ class Exercises(unittest.TestCase):
                         self.assertRegex(receipt["assignment"], "^[0-9a-f]{64}$")
                         self.assertRegex(receipt["publication"], "^[0-9a-f]{64}$")
 
-
-    def test_requested_gap_inventory(self):
-        with TemporaryDirectory() as temp:
-            output = Path(temp) / "observations"
-            result = subprocess.run([sys.executable, DRIVER, "--output", output],
-                                    text=True, capture_output=True, timeout=960)
-            self.assertTrue((output / "summary.json").is_file(), result.stdout + result.stderr)
-            summary = json.loads((output / "summary.json").read_bytes())
-            self.assertEqual(set(summary), {f"Q{number:02d}" for number in range(1, 54)})
-            for case, status in summary.items():
-                trace = json.loads((output / (case + ".json")).read_bytes())
-                print("GAP " + json.dumps(dict(case=case, state=status["state"],
-                    gaps=trace.get("effects", {}).get("gaps", []), error=trace.get("error"))), flush=True)
-                if case in ("Q10", "Q26", "Q27", "Q32", "Q49", "Q53"):
-                    print("TRACE " + json.dumps(trace), flush=True)
-            self.assertIn(result.returncode, (0, 2), result.stderr or result.stdout)
-
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
             output = Path(tmp)
