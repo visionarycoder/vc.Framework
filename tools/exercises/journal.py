@@ -180,8 +180,9 @@ def status(n, receipt):
     from lifecycle import trial
     name = "docs/plan/status.md"
     owner = "sa" if n == 51 else "pm"
-    plan = {"event": dict(kind="planning", to="agent/pm", message="record")} if owner == "pm" else {}
-    with trial(documents={"agent/" + owner: [name]}, planning=plan) as call:
+    plan = {"event": dict(kind="planning" if owner == "pm" else "architecture",
+                          to="agent/" + owner, message="record")}
+    with trial(documents={"agent/" + owner: [name]}, planning=plan, planningDocuments=[name]) as call:
         job = call.begin("event", owner, "record", markdown={name: ["create"]})
         proof = dict(job=job["id"], lease=job["lease"])
         data = f"{receipt['RequestId']} revision {receipt['Revision']} Requested"

@@ -37,8 +37,8 @@ def dispatch(call, item, worker, message=None, denied=False):
     return call("send", "pm", denied=denied, id=item, to="agent/" + worker, message=message or item)
 
 
-def write(call, job, worker, name, content, denied=False, effect_id=None):
-    return call("write", worker, denied=denied, id=effect_id or job["id"] + "-write",
+def write(call, job, worker, name, content, denied=False, effect_id=None, action="write"):
+    return call(action, worker, denied=denied, id=effect_id or job["id"] + "-write",
                 assignment=job["id"], lease=job["lease"], path=name, content=content)
 
 
@@ -120,10 +120,15 @@ def exercise():
             call.work.assign(item, "developer", item, construction=plan)
             dispatch(call, item, "developer")
             job = call.work.start("developer", call("receive", "developer"))
-            if not expanded:
+            if expanded:
+                effects[item] = write(call, job, "developer", forbidden, REPLACEMENT, denied=True)
+            else:
+                prepared = write(call, job, "developer", name, REPLACEMENT, action="prepare-write")
+                check(prepared["state"] == "prepared" and target.read_bytes() == ORIGINAL.encode(),
+                      "Preparing a write changed the checkout")
                 input_file.write_bytes(b"source changed after execution began\n")
-            effects[item] = write(call, job, "developer", forbidden if expanded else name,
-                                  REPLACEMENT, denied=True)
+                effects[item] = write(call, job, "developer", name, REPLACEMENT,
+                                      action="apply-write", denied=True)
             expected = "unapproved source path" if expanded else "construction plan input changed"
             check(expected in effects[item], "The write did not enforce the approved plan")
             input_file.write_bytes(ORIGINAL.encode())
