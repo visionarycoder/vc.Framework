@@ -293,7 +293,9 @@ def run(n):
             probe("staleBuild", "delivery.features.sales/checkout.candidate", "build/orders@6", "Stale acceptance")
             probe("changedPO", "delivery.features.sales/checkout.po", "feature/checkout/po@2")
             result.update(client_layers(folder))
-            result["gaps"] = ["Ifx permits Client to Access dependencies. Layer checks cannot establish actual client calls, Manager integration or current PO decisions for every journey."]
+            result["gaps"] = ["Verify actual client calls, Manager integration and current PO decisions for every journey on the deployed candidate."]
+            if result["clientToAccessAllowed"]:
+                result["gaps"].append("The pinned Ifx rules allow Client to Access dependencies.")
         else:
             raise ValueError(n)
         return result
