@@ -38,7 +38,7 @@ class Exercises(unittest.TestCase):
                 self.assertFalse(result.stdout)
 
     def test_review_and_gap_are_distinct(self):
-        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 2, "blocked"), ("Q42", 2, "blocked"),
+        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 0, "review-required"), ("Q42", 2, "blocked"),
                                  ("Q45", 0, "review-required")):
             result = self.invoke("--driver", request=self.request(key))
             self.assertEqual(result.returncode, code, f"{key} {result.stderr or result.stdout}")
@@ -52,10 +52,12 @@ class Exercises(unittest.TestCase):
                     self.assertRegex(trace["effects"]["ontology"]["sha256"], "^[0-9a-f]{64}$")
             else:
                 receipts = trace["effects"]["confirmed"]
-                self.assertEqual([r["revision"] for r in receipts], ["1", "2"])
+                self.assertEqual([r["revision"] for r in receipts], ["1"] if key == "Q20" else ["1", "2"])
                 for receipt in receipts:
                     self.assertRegex(receipt["sha256"], "^[0-9a-f]{64}$")
-
+                if key == "Q20":
+                    self.assertEqual(trace["effects"]["projection"]["notices"][0]["reason"],
+                                     "destination revision changed")
 
     def test_scoped_assignment_handoffs(self):
         for key in ("Q26", "Q32", "Q47"):
@@ -71,6 +73,16 @@ class Exercises(unittest.TestCase):
                     for field in ("outcomeMismatch", "omittedPreservation", "wrongOwner", "unresolved"):
                         self.assertTrue(intent[field])
                     self.assertRegex(intent["replacement"], "^[0-9a-f]{64}$")
+                    plan = effects["planGate"]
+                    for field in ("missingReview", "staleReview", "incomplete", "duplicate", "genericReceipt"):
+                        self.assertTrue(plan[field])
+                    for discipline in ("production", "test", "infrastructure", "generated"):
+                        observed = plan["effects"][discipline]
+                        self.assertTrue(observed["wrongApprover"])
+                        self.assertTrue(observed["staleDispatch"])
+                        self.assertRegex(observed["write"]["sha256"], "^[0-9a-f]{64}$")
+                    for field in ("stale-effect", "expanded-effect"):
+                        self.assertTrue(plan["effects"][field])
                 elif key == "Q32":
                     self.assertTrue(effects["staleAssignmentRejected"])
                     self.assertTrue(effects["staleProof"])

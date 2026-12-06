@@ -43,7 +43,7 @@ def trial(documents=None, start=True, gate="planned", name="orders", ontology=Tr
         write(suite / "framework.json", dict(suiteId=name))
         write(suite / "framework-lock.json", {"repositories": {"governance": {"revision": "fixture"}}})
         roles = ["ceo", "pm", "auditor", "supervisor", "scribe", "po", "sa", "developer", "ta", "ea",
-                 "test-developer", *extra_workers]
+                 "test-developer", "aa/fixture", "observer", *extra_workers]
         tokens = {r: secrets.token_hex(32) for r in roles}
         publication, = record["ontologies"]
         ontology_path = publication["path"]
@@ -53,6 +53,7 @@ def trial(documents=None, start=True, gate="planned", name="orders", ontology=Tr
             check((suite / path).resolve().is_relative_to(suite), "External trial document")
             (suite / path).parent.mkdir(parents=True, exist_ok=True)
         grant = dict(suiteId=name, launch=scope["launch"], root=str(suite), governance=str(gov),
+                     authorityHome=str(f.root.resolve() / "authority"),
                      harnessRevision="fixture", validator=str(validator), delivery=str(delivery),
                      operators={"agent/" + r: sha256(t.encode()).hexdigest() for r, t in tokens.items()},
                      agents={"agent/" + r: None for r in ["pm", *roles[5:]]}, documents=owners, concurrency=2)
@@ -85,15 +86,16 @@ def trial(documents=None, start=True, gate="planned", name="orders", ontology=Tr
 
         work = WorkFixture(home, call, name, scope["launch"])
 
-        def queue(item, role=None, message=None, *, markdown=None, **payload):
+        def queue(item, role=None, message=None, *, markdown=None, construction=None, kind=None, **payload):
             registered = planning.get(item, {})
             role = role or registered["to"].removeprefix("agent/")
             message = message if message is not None else registered.get("message", item)
-            work.assign(item, role, message, purpose=registered.get("kind"), markdown=markdown)
+            work.assign(item, role, message, purpose=registered.get("kind"), markdown=markdown,
+                        construction=construction, kind=kind)
             return call("send", "pm", id=item, to="agent/" + role, message=message, **payload)
 
-        def begin(item, role, message=None, *, markdown=None):
-            queue(item, role, message, markdown=markdown)
+        def begin(item, role, message=None, *, markdown=None, construction=None, kind=None):
+            queue(item, role, message, markdown=markdown, construction=construction, kind=kind)
             job = call("receive", role)
             check(job and job["id"] == item, "Fixture received another assignment")
             return work.start(role, job)
@@ -144,6 +146,14 @@ def finish(c, job, role="developer", action="ack", denied=False):
     return c(action, role, denied=denied, id=job["id"], lease=job["lease"], result="trial")
 
 
+def renew_construction(c, item, worker):
+    approval = c.work.stage_plan(item, worker)
+    check(approval["planSha256"] == c.work.items[item]["scope"]["planSha256"],
+          "Recovery changed the approved plan")
+    c.work.reassign(item)
+    c("retry", "pm", id=item)
+
+
 def monitor_loss(c, role):
     # Fault injection only. The real supervisor detects missing beats on its own.
     with sqlite3.connect(c.home / "runtime.db") as db:
@@ -157,7 +167,46 @@ def monitor_loss(c, role):
     return alert
 
 
+def dependency_release():
+    worker = "sa"
+    plan = {item: dict(kind="architecture", to="agent/" + worker, message=item)
+            for item in ("waiting", "dependent", "free")}
+    with trial(planning=plan) as c:
+        waiting = c.begin("waiting", worker)
+        finish(c, waiting, worker, "fail")
+        c.work.advance("waiting", "Blocked")
+        c.work.items["waiting"]["execution"] += 1
+        c.work.advance("waiting", "Defined")
+        transitions = ("Assigned", "In Progress", "Ready for Review", "Accepted", "Completed")
+        prerequisite = c.work.items["waiting"]["revision"] + len(transitions)
+        c.work.register("dependent", worker, "dependent", purpose="architecture",
+                        dependencies={"waiting": prerequisite})
+        denial = c.work.advance("dependent", "Assigned", denied=True)
+        check(denial and c("receive", worker) is None, "An incomplete prerequisite released dependent work")
+        free = c.begin("free", worker)
+        finish(c, free, worker)
+        check(c("status")["agents"]["agent/" + worker] == "sleeping", "Blocked work kept the worker active")
+
+        c.work.advance("waiting", "Assigned")
+        c("retry", "pm", id="waiting")
+        job = c.work.start(worker, c("receive", worker))
+        c.work.advance("waiting", "Ready for Review")
+        c("ack", worker, id=job["id"], lease=job["lease"], disposition="submitted", result="reviewed plan")
+        approvals = dict(approvals="approval/design@1", independentVerification="review/design@1")
+        for target in ("Accepted", "Completed"):
+            c.work.advance("waiting", target, receipts=approvals)
+        check(c.work.items["waiting"]["revision"] == prerequisite, "Prerequisite revision changed")
+        c.queue("dependent", worker)
+        release = c("receive", worker)
+        check(release["id"] == "dependent", "Completed prerequisite did not release its dependent")
+        return dict(denied=denial, unrelated=free["id"], prerequisite=prerequisite,
+                    release=finish(c, release, worker),
+                    gaps=["Exercise the independent fallback when a wake notification is lost."])
+
+
 def run(n):
+    if n == 36:
+        return dependency_release()
     p = json.loads(policy.read_bytes())
     limit = p["workerRecoverySeconds"]
     with trial(concurrency=1 if n == 37 else 2) as c:
@@ -189,7 +238,9 @@ def run(n):
             c("release", "auditor")
             generation = c("restart")["generation"]
             stale = finish(c, job, denied=True)
-            check(generation == 2 and c("status")["blocked"] == 1, "Restart did not fence active work")
+            check(generation == 2 and c("status")["blocked"] == 1
+                  and c("delivery", "scribe", command="generation")["result"] == 2,
+                  "Restart did not fence active work in the host and journal")
             result = dict(supervisorRestart=denied, alert=alert, held=blocked, stale=stale,
                           generation=generation)
             if n == 14:
@@ -214,13 +265,29 @@ def run(n):
                   and before["running"] == 0 and before["blocked"] == 2, "Durable state mismatch between processes")
             c("restart", denied=True)
             c("release", "auditor")
-            new = c("restart")
+            if n == 23:
+                # The journal committed the authorized handoff before the runtime recorded it.
+                c("stop")
+                write(c.home / "handoff.json", dict(suiteId="orders", launch="decision/launch@1",
+                                                    expectedGeneration=1))
+                check(c("delivery", "scribe", command="activate")["result"] == 2
+                      and c("status")["generation"] == 1, "Fault fixture missed the interrupted handoff")
+                new = c("start")
+            else:
+                new = c("restart")
             stale = finish(c, first, denied=True)
             status = c("status")
             check(new["generation"] == 2 and status["blocked"] == 2 and status["agents"].keys() == before["agents"].keys()
-                  and c("receive", "developer")["id"] == "third", "Recovered wrong assignment or roster")
+                  and status["queued"] == 1 and c("delivery", "scribe", command="generation")["result"] == 2,
+                  "Recovered wrong assignment, roster or journal generation")
+            check(c("receive", "developer") is None, "Recovered execution used a stale plan approval")
+            suspended = c("read", "pm", id="third")["reason"]
+            check("journal assignment unavailable" in suspended, "Recovered work escaped the durable generation fence")
+            renew_construction(c, "third", "developer")
+            check(c("receive", "developer")["id"] == "third", "Reapproved work did not recover")
             return dict(generation=new["generation"], queued=before["queued"], blocked=status["blocked"],
-                        mismatch=mismatch, competing=competing, stale=stale, audit=c("audit", "auditor"),
+                        mismatch=mismatch, competing=competing, stale=stale, suspended=suspended,
+                        audit=c("audit", "auditor"),
                         gaps=["Portable pending effects and ownership reconciliation after total session loss."
                               if n == 23 else "Run with actual suite grants and competing PM credentials."])
         if n == 25:
@@ -277,18 +344,6 @@ def run(n):
             return dict(lostReplies=2, replay=replay, conflict=conflict,
                         gaps=["Lost replies and competing claims do not establish a notification interrupted during sleep."],
                         attempts={j["id"]: j["attempts"] for j in completed})
-        if n == 36:
-            send(c, "waiting")
-            finish(c, c("receive", "developer"), action="fail")
-            send(c, "free")
-            free = c("receive", "developer")
-            check(free["id"] == "free" and c("status")["blocked"] == 1, "Ran blocked work")
-            finish(c, free)
-            check(c("status")["agents"]["agent/developer"] == "sleeping", "Worker still active")
-            c.work.reassign("waiting")
-            c("retry", "pm", id="waiting")
-            return dict(unrelated=free["id"], release=finish(c, c("receive", "developer")),
-                        gaps=["No dependency-specific sleep or independent fallback check after a lost signal."])
         if n == 37:
             send(c, "low", priority=1)
             send(c, "high", priority=2)
@@ -347,8 +402,9 @@ def run(n):
         c("stop")
         path, next_path = c.home / "grant.json", c.home / "next-grant.json"
         grant = json.loads(path.read_bytes())
-        successor = {**grant, "agents": dict(grant["agents"])}
+        successor = {**grant, "agents": dict(grant["agents"]), "operators": dict(grant["operators"])}
         del successor["agents"]["agent/developer"]
+        del successor["operators"]["agent/developer"]
         candidate = write(next_path, successor)
         denial = c("rebind", denied=True, sha256=candidate)
         stale = finish(c, job, denied=True)
@@ -356,12 +412,18 @@ def run(n):
         c("start")
         c("stop")
         check(c("status")["blocked"] == 1, "Restart lost pending obligation")
+        unresolved = c("rebind", denied=True, sha256=candidate)
+        check("outstanding obligations" in unresolved, "An unreconciled assignment did not block retirement")
+        c("start")
+        renew_construction(c, "obligation", "developer")
+        finish(c, c("receive", "developer"))
+        c("stop")
         c("rebind", sha256=candidate)
         next_path.replace(path)
         check("agent/developer" not in c("status")["agents"], "Still registered")
         registration = write(next_path, grant)
-        c("rebind", sha256=registration)
-        next_path.replace(path)
-        return dict(activeTransfer=denial, stale=stale, pending=c("status")["blocked"],
-                    reused="agent/developer" in c("status")["agents"],
-                    gaps=["Rebind permits address reuse while a blocked obligation remains. No alias retirement."])
+        retired = c("rebind", denied=True, sha256=registration)
+        check("retired address" in retired and "agent/developer" not in c("status")["agents"],
+              "A retired address was registered again")
+        return dict(activeTransfer=denial, stale=stale, unresolved=unresolved, reregister=retired,
+                    gaps=["Verify retirement across authenticated hosts and alias resolution on the installed host."])

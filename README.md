@@ -11,9 +11,9 @@ vc.Framework defines a tested combination of Governance, Agentic, and Ifx for de
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/9a0af4072e7c2c7fed38000985af955ef1ef1803) | 2.18.4 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/953a014fe589def60426dcd3c38a11f06835f0df) | 1.10.3 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
-| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/07dfe3f9566f3c342282fc64c5ccffe7367659cf) | 5.0.5 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/f0b9f74b7c8f3e8f7a2c5f03c341c0017aad3583) | 2.18.4 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/d2cdb97d2d8b81e9a0e74cceae9231f00f043e04) | 1.10.3 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/115bce5faaf726868769639fb2fce254610ecd41) | 5.0.5 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
 
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).

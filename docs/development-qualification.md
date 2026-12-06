@@ -27,6 +27,10 @@ The driver reads the adopted onboarding table and rejects missing or duplicate r
 
 Q42 exercises discovery at readiness, rejects design dispatch without a current published ontology, and retries the registered design after Product Owner approval and Scribe publication. It also checks domain coverage and required terminology evidence.
 
+Q26 opens an increment after an approved Surface Area review, challenges incomplete and duplicate plans, and exercises scoped writes against current approval and source revisions. It covers the production, test, infrastructure, and generated-file cases and verifies that denied effects preserve the checkout. Q49 checks the allowed Client-to-Manager boundary against the pinned Ifx source. Q53 checks that missing or changed artifact bytes prevent reconstruction.
+
+The source exercises make scoped edits, run independent tests in a separate copy of the frozen checkout, and drive the journal through review and acceptance. They also exercise open debt and its CEO deferral route, retirement with outstanding work, a second runtime home in the same authority registry, and exact contract publication prerequisites.
+
 The baseline identifies the run, source revision and build hashes. Each case file contains the measured effects or error. Check its SHA-256 against `summary.json`. Store the complete directory under independent custody. Do not commit private traces.
 
 | Exit | Meaning |

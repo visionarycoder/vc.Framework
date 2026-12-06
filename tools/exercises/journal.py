@@ -171,10 +171,6 @@ def work(n, j):
         result["gaps"] = ["Lost receipt simulated by discarding it. No mid-commit process kill or durable input queue."]
     if n in (19, 20, 51):
         result["projection"] = status(n, current)
-    if n == 19:
-        result["gaps"] = ["The journal and view use separate stores. The owner cannot replay the published proposal."]
-    if n == 20:
-        result["gaps"] = ["The Scribe receives the conflict but it does not reach the owner's overview."]
     if n == 51:
         result["gaps"] = ["Delivery outbox verified. Cross-store agent context and mailbox crash recovery unverified."]
     return result
@@ -184,23 +180,26 @@ def status(n, receipt):
     from lifecycle import trial
     name = "docs/plan/status.md"
     owner = "sa" if n == 51 else "pm"
-    plan = {"event": dict(kind="planning", to="agent/pm", message="record")} if owner == "pm" else {}
-    with trial(documents={"agent/" + owner: [name]}, planning=plan) as call:
+    plan = {"event": dict(kind="planning" if owner == "pm" else "architecture",
+                          to="agent/" + owner, message="record")}
+    with trial(documents={"agent/" + owner: [name]}, planning=plan, planningDocuments=[name]) as call:
         job = call.begin("event", owner, "record", markdown={name: ["create"]})
         proof = dict(job=job["id"], lease=job["lease"])
         data = f"{receipt['RequestId']} revision {receipt['Revision']} Requested"
         call("propose", owner, id="initial", path=name, content=data, expected=None, **proof)
         output = call("publish", "scribe", id="initial")
         if n == 19:
-            output["ownerRetry"] = call("propose", owner, denied=True, id="initial", path=name, content=data, expected=None, **proof)
-            check(output["ownerRetry"] == "proposal ID reused", "Unexpected retry response")
+            output["ownerRetry"] = call("propose", owner, id="initial", path=name, content=data, expected=None, **proof)
+            check(output["ownerRetry"] == {"id": "initial"}, "Owner replay changed the original request")
         if n == 20:
             call("propose", owner, id="different", path=name, content="changed", expected=None, **proof)
-            before = call("overview", owner)
             reason = call("publish", "scribe", denied=True, id="different")
             check(reason == "destination revision changed", reason)
             output["conflict"] = reason
-            output["ownerOverviewChanged"] = before != call("overview", owner)
+            notes = call("notices", owner)
+            check(len(notes) == 1 and notes[0]["reason"] == reason and notes == call("notices", "auditor"),
+                  "Owner and Auditor did not receive the revision conflict")
+            output["notices"] = notes
         if n == 51:
             call("restart")
             call("ack", "sa", denied=True, id="event", lease=job["lease"], result="lost")
@@ -333,13 +332,25 @@ def portable(n, home):
         check(digest(fresh / "design.md") == ref["sha256"], "Changed artifact on restore")
         path, db = home / "plan.json", home / "projection.db"
         path.write_bytes(json.dumps(plan).encode())
-        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path))
+        restore = ("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path))
+        command(*restore, ok=False)
+        check(not db.exists(), "Restore created a projection without its artifacts")
+        artifacts = home / "artifacts"
+        artifacts.mkdir()
+        command(*restore, artifacts, ok=False)
+        check(not db.exists(), "Restore accepted an absent artifact")
+        recovered = artifacts / ref["sha256"]
+        recovered.write_bytes(b"changed")
+        command(*restore, artifacts, ok=False)
+        check(not db.exists(), "Restore accepted a changed artifact")
+        recovered.write_bytes((fresh / "design.md").read_bytes())
+        command(*restore, artifacts)
         row = json.loads(command("dotnet", delivery, "read", db, "agent/sa"))
         check(row["Sha256"] == original and row["Revision"] == 1, "Projection differs from Git")
         command("dotnet", delivery, "activate", db, "orders", "decision/launch@1", "0", ok=False)
-        return dict(replayed=original, revision=revision, missingArtifactAccepted=missing["revision"],
-                    gaps=["Missing artifact accepted by structural checker. Deployment must resolve the artifact.",
-                          "Former-host revocation, pending-effect reconciliation and disconnected authority unproven."])
+        return dict(replayed=original, revision=revision, missingArtifactRejected=True,
+                    changedArtifactRejected=True, missingAtRevision=missing["revision"],
+                    gaps=["Former-host revocation, pending-effect reconciliation and disconnected authority unproven."])
     finally:
         f.doCleanups()
 
@@ -361,8 +372,10 @@ def authority(home):
         proc = subprocess.run([sys.executable, ag / "runtime/host.py", "init", "--suite", suite],
                               env=dict(os.environ, VC_RUNTIME_HOME=str(home), VC_RUNTIME_TOKEN=token),
                               text=True, capture_output=True, timeout=30)
-        check(proc.returncode in (0, 1) and not proc.stderr, "Unexpected duplicate authority response")
+        check(proc.returncode == 1 and not proc.stderr and not (home / "runtime.db").exists(),
+              "Duplicate suite authority initialized a runtime store")
         duplicate = json.loads(proc.stdout)
+        check("different authoritative host" in duplicate["error"], "Wrong authority rejection")
         directory = suite / ".agentic/shared/agents/stranger"
         directory.mkdir(parents=True)
         (directory / "manifest.json").write_text('{"address":"agent/stranger"}')
@@ -376,7 +389,7 @@ def authority(home):
         check(call("receive", "sa") is None, "Duplicate delivery")
         return dict(rejected=rejected, secondStore=duplicate.get("state", duplicate.get("error")),
                     generation=call("status")["generation"], gaps=[
-            "One machine and two worktrees. Cross-host authentication and single-authority enforcement unproven."])
+            "Exercise authenticated clients and authority ownership on different installed hosts."])
 
 
 def run(n):

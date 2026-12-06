@@ -52,19 +52,11 @@ def confirm_preserved_behavior():
                     replacement=resumed["assignment"]["sha256"])
 
 
-def plans(j):
-    effects = {}
-    for item, kind in (("production", "implementation"), ("test", "verification"),
-                       ("infrastructure", "operations"), ("generated", "implementation")):
-        j.progress(item, 2, kind=kind)
-        planned = j.advance(item, 2, "Assigned", kind=kind, omit="planned", reject="planned")
-        j.advance(item, 2, "Assigned", kind=kind)
-        missing = j.advance(item, 3, "In Progress", kind=kind, worker=True, omit="plan", reject="plan")
-        check(j.call("read", "work/" + item)["Revision"] == 3, "Denied start mutated the journal")
-        entered = j.advance(item, 3, "In Progress", kind=kind, worker=True)
-        effects[item] = dict(planned=planned, plan=missing, revision=entered["Revision"])
-    return dict(effects=effects, assignmentIntent=confirm_preserved_behavior(), gaps=["A generic plan receipt admits work without checking Surface Area, "
-        "duplicate capability, current source, discipline owner or actual file writes."])
+def plans():
+    from plan_gate import exercise
+
+    return dict(planGate=exercise(), assignmentIntent=confirm_preserved_behavior(),
+                gaps=["Verify the production identity and direct operating system write boundary on the installed host."])
 
 
 def scan(j):
@@ -114,6 +106,8 @@ def rollout(j):
 
 
 def debt(j):
+    from host_controls import debt as protected_closure
+
     p0 = j.advance("P0", 0, "Requested", held=True, reject="Blocking hold")
     j.progress("P1", 1)
     dep = dict(dependencies={"P1": 1})
@@ -121,16 +115,7 @@ def debt(j):
     p1 = j.advance("dependent", 2, "Assigned", reject="Incomplete dependency", **dep)
     j.progress("P2", 1)
     p3 = j.progress("P3", 1)
-    path = j.evidence / "delivery.json"
-    data = json.loads(path.read_bytes())
-    closure = {}
-    for authority in ("none", "pm", "ceo"):
-        data["debt"] = dict(finding="P2", state="open", deferral=authority, scope="checkout")
-        path.write_text(json.dumps(data))
-        closure[authority] = command("dotnet", delivery, "gate", "closed", j.evidence / "scope.json", path)
-    return dict(hold=p0, dependency=p1, backlog=p3["Revision"], closure=closure,
-                gaps=["Explicit holds and dependencies work. The closure validator accepts open P2 debt "
-                      "without distinguishing absent, PM or scoped CEO deferrals. Auditor checks remain unproven."])
+    return dict(hold=p0, dependency=p1, backlog=p3["Revision"], **protected_closure())
 
 
 def contracts(j):
@@ -244,5 +229,7 @@ def rebind(j):
 
 
 def run(n):
+    if n == 26:
+        return plans()
     with TemporaryDirectory() as folder:
-        return {26: plans, 27: scan, 28: rollout, 29: debt, 31: contracts, 32: rebind}[n](Journal(Path(folder)))
+        return {27: scan, 28: rollout, 29: debt, 31: contracts, 32: rebind}[n](Journal(Path(folder)))

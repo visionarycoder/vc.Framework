@@ -3,7 +3,6 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 
 from common import check, gov, validator
@@ -46,46 +45,13 @@ def ontology(path, manifest):
                     gaps=["No automated proposal routing, dependency propagation or reassignment from PO changes."])
 
 
-def source(n):
-    from lifecycle import trial
-    handler, test, contract = "Manager/Handlers/Order.cs", "Tests/Order.cs", "Engine/IOrder.cs"
-    with trial(documents={"agent/developer": [handler], "agent/test-developer": [test], "agent/sa": [contract]}) as call:
-        target = (handler, test, contract)[n - 2]
-        path = call.suite / target
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"// original")
-        original = sha256(path.read_bytes()).hexdigest()
-        job = call.begin("handler", "developer", "Edit " + handler)
-        check(job["id"] == "handler", "Developer did not receive assignment")
-        proposal = dict(path=target, content="// changed", expected=original)
-        proof = dict(job=job["id"], lease=job["lease"])
-        results = {}
-        if n != 2:
-            results["developer"] = call("propose", "developer", id="outside", denied=True, **proposal, **proof)
-        if n == 3:
-            call("ack", "developer", id=job["id"], lease=job["lease"], result="rejected")
-            call.queue("second", "developer", "Request test role")
-            fresh = call("receive", "developer")
-            check(fresh["lease"] != job["lease"], "Reused the developer execution")
-            results["renamed"] = call("propose", "developer", id="new-execution", denied=True, **proposal, job=fresh["id"], lease=fresh["lease"])
-            independent = call.begin("independent", "test-developer", "Edit " + test)
-            proof = dict(job=independent["id"], lease=independent["lease"])
-        if n == 4:
-            results["afterDenial"] = call("read", "pm", id="handler")["state"]
-            call("fail", "developer", id=job["id"], lease=job["lease"], result="out of scope")
-            results["state"] = call("read", "pm", id="handler")["state"]
-            check(results["state"] == "blocked", "Failed assignment still active")
-        else:
-            actor = "developer" if n == 2 else "test-developer"
-            results["sourcePublication"] = call("propose", actor, id="assigned", denied=True, **proposal, **proof)
-        check(sha256(path.read_bytes()).hexdigest() == original, "Unauthorized source mutation")
-        return dict(target=target, original=original, observations=results,
-                    gaps=[{2: "Scribe only publishes Markdown. No AA-authorized source edit and diff.",
-                           3: "No cross-execution lineage check or TA-authorized unit test source writer.",
-                           4: "Manual failure blocks work, but denied source edits do not trigger owner escalation."}[n]])
-
-
 def run(n):
+    from host_controls import source, verification
+
+    if n in (2, 3, 4, 11):
+        return source(n)
+    if n in (6, 7, 8, 9):
+        return verification(n)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         path = root / "manifest.json"
@@ -93,8 +59,6 @@ def run(n):
         test = manifest["verifications"][0]
         if n == 1:
             return ontology(path, manifest)
-        if n in (2, 3, 4):
-            return source(n)
         if n in (5, 12, 21):
             actor = {5: "agent/developer/subagent", 12: "agent/sa", 21: "agent/aa"}[n]
             manifest["implementations"][0]["author"] = test["verifier"] = actor
@@ -107,54 +71,15 @@ def run(n):
                 result["stale"] = verify(path, manifest, "stale evidence")
                 result["gaps"].append("CEO-only and dual mandates are outside the manifest validator.")
             return result
-        if n == 7:
-            exit_code = subprocess.run([sys.executable, "-I", "-c", "raise SystemExit(1)"], timeout=10).returncode
-            check(exit_code == 1, "Controlled failing test did not run")
-            false_summary = verify(path, manifest)
-            test["outcome"] = "failed"
-            failed = verify(path, manifest, "every verification outcome")
-            manifest["verifications"].clear()
-            return dict(exitCode=exit_code, acceptedSummary=false_summary, failed=failed,
-                        omitted=verify(path, manifest, "verification links disagree"),
-                        gaps=["No controlled runner feed to compare with a false passing summary."])
-        if n == 8:
-            test["artifact"] = "absent/reviewer-citation@1"
-            unverified = verify(path, manifest)
-            test["evidence"][0]["input"] = "absent/reviewer-citation"
-            return dict(acceptedCitation=unverified, rejected=verify(path, manifest, "unknown input"),
-                        gaps=["No frozen review-content comparison or owner routing of unsupported citations."])
-        return transition(root, path, manifest, n)
+        check(n == 10, "Unknown integrity case")
+        return release(root)
 
 
-def transition(root, path, manifest, n):
+def release(root):
     from journal import Journal
+
     journal = Journal(root)
-    if n == 6:
-        manifest["verifications"][0]["verifier"] = "agent/undispatched"
-        valid = verify(path, manifest)
-        (journal.evidence / "change-set.lsi.json").write_bytes(path.read_bytes())
-        journal.progress("work", 5)
-        denial = journal.advance("work", 5, "Accepted", omit="independentVerification",
-                                 reject="independentVerification")
-        current = journal.call("read", "work/work")
-        check(current["Revision"] == 5, "Undispatched verification advanced work")
-        accepted = journal.advance("work", 5, "Accepted")
-        return dict(structuralDigest=valid, denied=denial, revision=current["Revision"],
-                    unbackedReferenceRevision=accepted["Revision"],
-                    gaps=["No lookup of dispatch or controlled run behind a supplied verification reference."])
-    if n == 11:
-        journal.progress("work", 3)
-        journal.advance("work", 3, "Blocked", held=True)
-        journal.advance("work", 4, "Defined")
-        journal.advance("work", 5, "Assigned", execution="replacement")
-        before = journal.call("read", "work/work")
-        denied = journal.advance("work", 6, "In Progress", worker=True, reject="Reconcile")
-        check(journal.call("read", "work/work") == before, "Stale execution changed the candidate")
-        new = journal.advance("work", 6, "In Progress", worker=True, execution="replacement")
-        return dict(denied=denied, before=before["Sha256"], reassignedRevision=new["Revision"],
-                    gaps=["Fencing applies to lifecycle writes. No scoped source mutation endpoint."])
-    check(n in (9, 10), "Unknown integrity case")
-    artifact = root / ("handler.cs" if n == 9 else "release.bin")
+    artifact = root / "release.bin"
     artifact.write_bytes(b"original")
     original = sha256(artifact.read_bytes()).hexdigest()
     ref = f"build/{original}@1"

@@ -54,6 +54,7 @@ def registry(folder, n):
               ("ceo", "scribe", "auditor", "supervisor", "pm", "po", "ta", schema, access, "temporary")}
     roles = [dict(address="agent/" + k, credential=sha256(v.encode()).hexdigest()) for k, v in tokens.items()]
     launch = dict(launch="trial@1", suiteId="probe", root=str(suite), roles=roles, governance=str(gov),
+                  authorityHome=str(folder / "authority"),
                   delivery=str(delivery), validator=str(validator), harnessRevision="disposable")
     launchfile, grantfile = home / "launch.json", home / "grant.json"
 
@@ -294,8 +295,6 @@ def run(n):
             probe("changedPO", "delivery.features.sales/checkout.po", "feature/checkout/po@2")
             result.update(client_layers(folder))
             result["gaps"] = ["Verify actual client calls, Manager integration and current PO decisions for every journey on the deployed candidate."]
-            if result["clientToAccessAllowed"]:
-                result["gaps"].append("The pinned Ifx rules allow Client to Access dependencies.")
         else:
             raise ValueError(n)
         return result
@@ -320,5 +319,5 @@ foreach (var target in new[] { "Access.Game.Contract", "Manager.Game.Contract" }
 """)
     command("dotnet", "build", "-m:1", "-p:NuGetAudit=false", cwd=folder)
     values = command("dotnet", folder / "bin/Debug/net10.0/Probe.dll").splitlines()
-    check(values in (["True", "True"], ["False", "True"]), "Unexpected layer response")
-    return dict(clientToAccessAllowed=values[0] == "True", clientToManagerAllowed=True)
+    check(values == ["False", "True"], "Client layer dependency boundary regressed")
+    return dict(clientToAccessAllowed=False, clientToManagerAllowed=True)
