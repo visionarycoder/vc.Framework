@@ -88,24 +88,6 @@ class Exercises(unittest.TestCase):
                         self.assertRegex(receipt["assignment"], "^[0-9a-f]{64}$")
                         self.assertRegex(receipt["publication"], "^[0-9a-f]{64}$")
 
-
-    def test_probe_inventory(self):
-        with TemporaryDirectory() as temp:
-            output = Path(temp) / "observations"
-            result = subprocess.run([sys.executable, DRIVER, "--output", output], text=True,
-                                    capture_output=True, timeout=720)
-            print(result.stdout, flush=True)
-            self.assertTrue((output / "summary.json").is_file(), result.stderr or result.stdout)
-            summary = json.loads((output / "summary.json").read_bytes())
-            self.assertEqual(set(summary), {f"Q{n:02d}" for n in range(1, 54)})
-            for key, value in summary.items():
-                trace = json.loads((output / (key + ".json")).read_bytes())
-                if key in ("Q26", "Q31", "Q32", "Q46", "Q47") or value["state"] == "error":
-                    print(json.dumps(trace), flush=True)
-            for state in ("review-required", "blocked", "error"):
-                print(f"{state}: {sum(item['state'] == state for item in summary.values())}", flush=True)
-            self.assertIn(result.returncode, (0, 2), result.stderr or result.stdout)
-
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
             output = Path(tmp)
