@@ -32,7 +32,8 @@ def ontology(path, manifest):
         proposal = dict(path=name, expected=None, content=content)
         denied = call("propose", "sa", denied=True, id="proposal", **proposal)
         check(not target.exists(), "SA changed the ontology")
-        call("propose", "po", id="approved", **proposal)
+        owned = call.begin("fixture-ontology", "po", markdown={name: ["create"]})
+        call("propose", "po", id="approved", **proposal, job=owned["id"], lease=owned["lease"])
         receipt = call("publish", "scribe", id="approved")
         check(sha256(target.read_bytes()).hexdigest() == receipt["sha256"], "Wrong Scribe revision")
         unaffected = verify(path, manifest)
@@ -54,21 +55,21 @@ def source(n):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"// original")
         original = sha256(path.read_bytes()).hexdigest()
-        call("send", "pm", id="handler", to="agent/developer", message="Edit " + handler)
-        job = call("receive", "developer")
+        job = call.begin("handler", "developer", "Edit " + handler)
         check(job["id"] == "handler", "Developer did not receive assignment")
         proposal = dict(path=target, content="// changed", expected=original)
+        proof = dict(job=job["id"], lease=job["lease"])
         results = {}
         if n != 2:
-            results["developer"] = call("propose", "developer", id="outside", denied=True, **proposal)
+            results["developer"] = call("propose", "developer", id="outside", denied=True, **proposal, **proof)
         if n == 3:
             call("ack", "developer", id=job["id"], lease=job["lease"], result="rejected")
-            call("send", "pm", id="second", to="agent/developer", message="Request test role")
+            call.queue("second", "developer", "Request test role")
             fresh = call("receive", "developer")
             check(fresh["lease"] != job["lease"], "Reused the developer execution")
-            results["renamed"] = call("propose", "developer", id="new-execution", denied=True, **proposal)
-            call("send", "pm", id="independent", to="agent/test-developer", message="Edit " + test)
-            check(call("receive", "test-developer")["id"] == "independent", "No independent assignment")
+            results["renamed"] = call("propose", "developer", id="new-execution", denied=True, **proposal, job=fresh["id"], lease=fresh["lease"])
+            independent = call.begin("independent", "test-developer", "Edit " + test)
+            proof = dict(job=independent["id"], lease=independent["lease"])
         if n == 4:
             results["afterDenial"] = call("read", "pm", id="handler")["state"]
             call("fail", "developer", id=job["id"], lease=job["lease"], result="out of scope")
@@ -76,8 +77,7 @@ def source(n):
             check(results["state"] == "blocked", "Failed assignment still active")
         else:
             actor = "developer" if n == 2 else "test-developer"
-            call("propose", actor, id="assigned", **proposal)
-            results["sourcePublication"] = call("publish", "scribe", denied=True, id="assigned")
+            results["sourcePublication"] = call("propose", actor, id="assigned", denied=True, **proposal, **proof)
         check(sha256(path.read_bytes()).hexdigest() == original, "Unauthorized source mutation")
         return dict(target=target, original=original, observations=results,
                     gaps=[{2: "Scribe only publishes Markdown. No AA-authorized source edit and diff.",

@@ -49,7 +49,7 @@ class Journal:
         change = dict(Item=item, Kind=kind, Target=target, Expected=revision,
                       RequestId=request or f"{item}-{revision}", Actor="developer" if worker else "manager",
                       Execution=execution, Generation=f"pm@{generation}", Dependencies=dependencies or {})
-        keys = ("observation request scope criteria owners assignment reviewerList dependencies plan authority "
+        keys = ("observation request scope criteria owners assignment reviewerList dependencies plan confirmation authority "
                 "diff lineage approvals independentVerification reconciliation resolution revocation reason "
                 "invalidation planned publication lsi integrated")
         receipts = {key: key + "@1" for key in keys.split()}
@@ -144,18 +144,18 @@ def status(n, receipt):
     from lifecycle import trial
     name = "docs/plan/status.md"
     owner = "sa" if n == 51 else "pm"
-    with trial(documents={"agent/" + owner: [name]}) as call:
-        if n == 51:
-            call("send", "pm", id="event", to="agent/sa", message="record")
-            job = call("receive", "sa")
+    plan = {"event": dict(kind="planning", to="agent/pm", message="record")} if owner == "pm" else {}
+    with trial(documents={"agent/" + owner: [name]}, planning=plan) as call:
+        job = call.begin("event", owner, "record", markdown={name: ["create"]})
+        proof = dict(job=job["id"], lease=job["lease"])
         data = f"{receipt['RequestId']} revision {receipt['Revision']} Requested"
-        call("propose", owner, id="initial", path=name, content=data, expected=None)
+        call("propose", owner, id="initial", path=name, content=data, expected=None, **proof)
         output = call("publish", "scribe", id="initial")
         if n == 19:
-            output["ownerRetry"] = call("propose", owner, denied=True, id="initial", path=name, content=data, expected=None)
+            output["ownerRetry"] = call("propose", owner, denied=True, id="initial", path=name, content=data, expected=None, **proof)
             check(output["ownerRetry"] == "proposal ID reused", "Unexpected retry response")
         if n == 20:
-            call("propose", owner, id="different", path=name, content="changed", expected=None)
+            call("propose", owner, id="different", path=name, content="changed", expected=None, **proof)
             before = call("overview", owner)
             reason = call("publish", "scribe", denied=True, id="different")
             check(reason == "destination revision changed", reason)
@@ -164,14 +164,15 @@ def status(n, receipt):
         if n == 51:
             call("restart")
             call("ack", "sa", denied=True, id="event", lease=job["lease"], result="lost")
-            call("retry", "pm", id="event", reconciliation="read-back")
+            call.work.reassign("event")
+            call("retry", "pm", id="event")
             job = call("receive", "sa")
         check(call("publish", "scribe", id="initial") == {"sha256": output["sha256"]}, "View retry changed")
         check(digest(call.suite / name) == output["sha256"] == sha256(data.encode()).hexdigest(), "Wrong view")
         if n == 51:
             call("ack", "sa", id="event", lease=job["lease"], result=output["sha256"])
             output["replay"] = call("send", "pm", id="event", to="agent/sa", message="record")
-            check(output["replay"]["state"] == "completed" and call("receive", "sa") is None, "Duplicate outcome")
+            check(output["replay"]["state"] == "responded" and call("receive", "sa") is None, "Duplicate outcome")
             call("send", "pm", denied=True, id="event", to="agent/sa", message="changed")
         return output
 
@@ -325,7 +326,7 @@ def authority(home):
         for address in ("agent/stranger", "agent/../sa", "other/agent/sa"):
             rejected[address] = call("send", "pm", denied=True, id="foreign", to=address, message="trial")
         check(initial == call("status")["agents"] and "agent/stranger" not in initial, "Forged registration")
-        call("send", "pm", id="local", to="agent/sa", message="trial")
+        call.queue("local", "sa", "trial")
         check(call("receive", "sa")["id"] == "local", "Mailbox mismatch")
         check(call("receive", "sa") is None, "Duplicate delivery")
         return dict(rejected=rejected, secondStore=duplicate.get("state", duplicate.get("error")),

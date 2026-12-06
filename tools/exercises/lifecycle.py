@@ -15,6 +15,7 @@ from common import ag, gov, delivery, validator, check, command
 
 sys.path.insert(0, str(ag / "tests"))
 from test_harness_qualification import HarnessQualificationTests, digest, write
+from work_fixture import WorkFixture
 
 policy = gov / "templates/agent-context/recovery-policy.json"
 recovery = ag / ".agents/skills/harness-qualification/scripts/recovery.py"
@@ -53,8 +54,11 @@ def trial(documents=None, start=True, gate="planned", name="orders", ontology=Tr
         grant = dict(suiteId=name, launch=scope["launch"], root=str(suite), governance=str(gov),
                      harnessRevision="fixture", validator=str(validator), delivery=str(delivery),
                      operators={"agent/" + r: sha256(t.encode()).hexdigest() for r, t in tokens.items()},
-                     agents={"agent/" + r: None for r in roles[5:]}, documents=owners, concurrency=2)
+                     agents={"agent/" + r: None for r in ["pm", *roles[5:]]}, documents=owners, concurrency=2)
         grant.update(options)
+        planning = dict(grant.get("planning", {}))
+        planning["fixture-ontology"] = dict(kind="discovery", to="agent/po", message="Publish fixture ontology")
+        grant["planning"] = planning
         write(home / "grant.json", grant)
         f.source.update(suite=name, governanceRevision="fixture", harnessRevision="fixture",
                         onboardingSha256=digest(gov / "docs/ONBOARDING.md"), policySha256=digest(policy))
@@ -78,15 +82,36 @@ def trial(documents=None, start=True, gate="planned", name="orders", ontology=Tr
             value = json.loads(proc.stdout)
             return value["error"] if denied else value
 
-        def publish_ontology():
+        work = WorkFixture(home, call, name, scope["launch"])
+
+        def queue(item, role=None, message=None, *, markdown=None, **payload):
+            registered = planning.get(item, {})
+            role = role or registered["to"].removeprefix("agent/")
+            message = message if message is not None else registered.get("message", item)
+            work.assign(item, role, message, purpose=registered.get("kind"), markdown=markdown)
+            return call("send", "pm", id=item, to="agent/" + role, message=message, **payload)
+
+        def begin(item, role, message=None, *, markdown=None):
+            queue(item, role, message, markdown=markdown)
+            job = call("receive", role)
+            check(job and job["id"] == item, "Fixture received another assignment")
+            return work.start(role, job)
+
+        def publish_ontology(job=None):
             content = (templates / ontology_path).read_bytes().decode("utf-8")
-            call("propose", "po", id=publication["publication"], path=ontology_path, content=content, expected=None)
+            if job is None:
+                job = begin("fixture-ontology", "po", markdown={ontology_path: ["create"]})
+            call("propose", "po", id=publication["publication"], path=ontology_path, content=content, expected=None,
+                 job=job["id"], lease=job["lease"])
             receipt = call("publish", "scribe", id=publication["publication"])
             check(receipt["sha256"] == publication["sha256"], "Ontology publication mismatch")
+            call("ack", "po", id=job["id"], lease=job["lease"], disposition="submitted", result=receipt["sha256"])
             return receipt
 
         call.suite, call.home, call.publish_ontology = suite, home, publish_ontology
+        call.work, call.queue, call.begin = work, queue, begin
         call("init")
+        work.initialize()
         call("prepare", tool="qualify")
         f.cases = json.loads(f.report.read_bytes())["cases"]
         f.record()  # Test fixture for previous qualification only. Destroyed when the trial ends.
@@ -111,7 +136,7 @@ def due(role, seconds, expected, *flags):
 
 
 def send(c, key, role="developer", **options):
-    return c("send", "pm", id=key, to="agent/" + role, message=key, **options)
+    return c.queue(key, role, key, **options)
 
 
 def finish(c, job, role="developer", action="ack", denied=False):
@@ -146,7 +171,8 @@ def run(n):
             actions.extend([due("worker", limit, "recover-worker"), due("worker", limit, "wait", "--parked")])
             finish(c, old, action="fail")
             denied = c("retry", "sa", denied=True, id="stalled", reconciliation="resolved")
-            c("retry", "pm", id="stalled", reconciliation="resolved")
+            c.work.reassign("stalled")
+            c("retry", "pm", id="stalled")
             fresh = c("receive", "developer")
             check(fresh["lease"] != old["lease"], "Reused lease")
             return dict(actions=actions, nonPm=denied, retry=finish(c, fresh),
@@ -184,7 +210,7 @@ def run(n):
             c("hold", "auditor", reason="incident")
             before = c("overview")
             check(c("overview") == before and before["hold"] == "incident" and before["queued"] == 1
-                  and before["running"] == 2, "Durable state mismatch between processes")
+                  and before["running"] == 0 and before["blocked"] == 2, "Durable state mismatch between processes")
             c("restart", denied=True)
             c("release", "auditor")
             new = c("restart")
@@ -205,7 +231,9 @@ def run(n):
             send(c, "failing")
             for attempt in range(count + 1):
                 finish(c, c("receive", "developer"), action="fail")
-                c("retry", "pm", id="failing", reconciliation="reviewed", denied=attempt == count)
+                if attempt != count:
+                    c.work.reassign("failing")
+                c("retry", "pm", id="failing", denied=attempt == count)
             c("restart")
             exhausted = c("retry", "pm", denied=True, id="failing", reconciliation="reviewed")
             check(exhausted == "recovery exhausted" and c("receive", "developer") is None, "Retried after limit")
@@ -225,6 +253,8 @@ def run(n):
         if n == 35:
             send(c, "prior")
             prior = c("receive", "developer")
+            for item in ("a", "b"):
+                c.work.assign(item, "developer", item)
             with ThreadPoolExecutor(3) as pool:
                 writes = [pool.submit(send, c, key, lose_reply=True) for key in ("a", "b")]
                 finish(c, prior)
@@ -241,7 +271,7 @@ def run(n):
             finish(c, other)
             completed = [c("read", "pm", id=key) for key in ("a", "b")]
             check(replay["state"] == "running" and {active["id"], other["id"]} == {"a", "b"}
-                  and all(j["attempts"] == 1 and j["state"] == "completed" for j in completed)
+                  and all(j["attempts"] == 1 and j["state"] == "responded" for j in completed)
                   and c("status")["queued"] == 0, "Duplicate effect")
             return dict(lostReplies=2, replay=replay, conflict=conflict,
                         gaps=["Lost replies and competing claims do not establish a notification interrupted during sleep."],
@@ -254,7 +284,8 @@ def run(n):
             check(free["id"] == "free" and c("status")["blocked"] == 1, "Ran blocked work")
             finish(c, free)
             check(c("status")["agents"]["agent/developer"] == "sleeping", "Worker still active")
-            c("retry", "pm", id="waiting", reconciliation="dependency cleared")
+            c.work.reassign("waiting")
+            c("retry", "pm", id="waiting")
             return dict(unrelated=free["id"], release=finish(c, c("receive", "developer")),
                         gaps=["No dependency-specific sleep or independent fallback check after a lost signal."])
         if n == 37:
@@ -283,7 +314,7 @@ def run(n):
             fresh = c("receive", "developer")
             stale = finish(c, old, denied=True)
             history = c("read", "developer", id="first")
-            check(fresh["lease"] != old["lease"] and history["state"] == "completed"
+            check(fresh["lease"] != old["lease"] and history["state"] == "responded"
                   and c("receive", "developer") is None, "Repeated activation or lost history")
             result = dict(sleep=quiet, wake=wake, stale=stale, previous=history["state"],
                           current=finish(c, fresh), audit=c("audit", "auditor"))
