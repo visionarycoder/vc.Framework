@@ -5,7 +5,7 @@ tags: [framework, development, qualification]
 
 # Development harness qualification
 
-Development readiness concerns the controls that govern work on a suite. A user can defer installation on their PC until the MVP is available. A development decision grants no application release, deployment or user acceptance authority.
+Development qualification exercises the controls that govern work on a suite. Application release, deployment, and user acceptance each require their own evidence and decision.
 
 ## Run the complete diagnostic inventory
 
@@ -24,6 +24,8 @@ The driver reads the adopted onboarding table and rejects missing or duplicate r
 | Q16–Q18, Q41–Q44, Q47–Q49 | Registry, planning, integration, closure, deployment and client boundaries |
 | Q19–Q20, Q22, Q30, Q45–Q46, Q50–Q53 | Scribe, journal conflicts, authority, publication and reconstruction |
 | Q26–Q29, Q31–Q32 | Plan reuse, debt, extraction and contract publication |
+
+Q42 exercises discovery at readiness, rejects design dispatch without a current published ontology, and retries the registered design after Product Owner approval and Scribe publication. It also checks domain coverage and required terminology evidence.
 
 The baseline identifies the run, source revision and build hashes. Each case file contains the measured effects or error. Check its SHA-256 against `summary.json`. Store the complete directory under independent custody. Do not commit private traces.
 
@@ -51,4 +53,4 @@ On the protected host, the CEO, PM or auditor checks the current decision withou
 python tools/framework.py host readiness --suite PATH --json
 ~~~
 
-A nonzero exit blocks readiness. Retain the decision digest and generation from a successful check. Recheck before dispatch and after any baseline change. The ready gate permits registered planning. Implementation requires the planned gate. Application integration, deployment and user acceptance have their own evidence.
+A nonzero exit blocks readiness. Retain the decision digest and generation from a successful check. Recheck before dispatch and after any baseline change. The `ready` gate permits registered discovery and scheduling. Verify `design` for the published ontology prerequisite before dependent design work. Implementation requires `planned`. See [host dispatch](operations.md#provision-and-run-services) for the gate checks.

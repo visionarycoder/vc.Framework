@@ -55,7 +55,15 @@ vc framework serve --role auditor
 vc framework serve --role pm
 ~~~
 
-Use `--once` for a single diagnostic cycle. The scheduler selects only work authorized by the launch and current decision. At `ready` the PM can dispatch explicitly registered discovery, architecture, verification design and scheduling assignments. A changed message or recipient cannot reuse that approval. Contract development, executable tests and application implementation require `planned`. Reconcile stale or failed assignments before retrying.
+Use `--once` for a single diagnostic cycle. The scheduler selects registered work authorized by the launch and current evidence. A change to the message or recipient requires a new binding.
+
+| Required check | Eligible work |
+| --- | --- |
+| `ready` | Registered discovery and scheduling |
+| `design` | Architecture and verification design after current Product Owner approval and Scribe publication of the required domain ontologies |
+| `planned` | Contract development, executable tests, and application implementation for the approved scope |
+
+The runtime rechecks the gate when work is claimed or retried. Superseded ontology evidence blocks affected work. For protected design journal transitions, supply the registered planning purpose and the current design receipt. Reconcile the affected assignments before retry. See the [protected runtime dispatch procedure](https://github.com/visionarycoder/vc.Agentic/blob/261a7420d38331b37f7df3c8dacddaec0b79bcb6/runtime/README.md#assign-work-at-the-correct-gate).
 
 ## Review progress and decisions
 
@@ -73,9 +81,9 @@ Use `upstream/agentic/runtime/qualification.md` and the adopted onboarding table
 
 1. Run `vc framework qualify preflight` against the registered, stopped deployment. Review the case count and missing evidence.
 2. The CEO or TA runs `vc framework qualify prepare`. The Test Developer runs `python upstream/agentic/runtime/exercise.py --report report.json --output traces` with a copy of the draft in a separate isolated account. Supply a TA-approved driver for automation or follow the guided actions. The independent observer records actual effects against the candidate revision.
-3. The observer follows the [trace review procedure](https://github.com/visionarycoder/vc.Agentic/blob/ad5ee078905b620d1c393a2c1c4917482a474cff/runtime/qualification.md#observer-handoff) and runs `vc framework qualify observe` for the batch or adds `--input PATH` for one review. External receipt workflows can use `vc framework qualify capture --input PATH` for each protected incoming receipt and its sibling evidence file. Keep failed observations for reconciliation.
+3. The observer follows the [trace review procedure](https://github.com/visionarycoder/vc.Agentic/blob/261a7420d38331b37f7df3c8dacddaec0b79bcb6/runtime/qualification.md#observer-handoff) and runs `vc framework qualify observe` for the batch or adds `--input PATH` for one review. External receipt workflows can use `vc framework qualify capture --input PATH` for each protected incoming receipt and its sibling evidence file. Keep failed observations for reconciliation.
 4. The TA runs `vc framework qualify freeze` after all observations are available. Obtain distinct TA and auditor decisions against the same digest.
-5. Run `vc framework qualify check`. The PM separately verifies approved scope, delivery, active grants and holds before recording readiness. A successful synthetic smoke test supplies no live decisions.
+5. Run `vc framework qualify check`. The PM separately verifies scope, delivery records, active grants, and holds before recording readiness. Apply the published ontology prerequisite before design and validate the current evidence again before implementation. Use independent observations from the deployed configuration for live decisions.
 
 ## Upgrade a suite
 
