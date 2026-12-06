@@ -56,6 +56,38 @@ class Exercises(unittest.TestCase):
                 for receipt in receipts:
                     self.assertRegex(receipt["sha256"], "^[0-9a-f]{64}$")
 
+
+    def test_scoped_assignment_handoffs(self):
+        for key in ("Q26", "Q32", "Q47"):
+            with self.subTest(case=key):
+                result = self.invoke("--driver", request=self.request(key))
+                self.assertIn(result.returncode, (0, 2), result.stderr or result.stdout)
+                trace = json.loads(result.stdout)
+                effects = trace["effects"]
+                self.assertEqual(trace["id"], key)
+                if key == "Q26":
+                    intent = effects["assignmentIntent"]
+                    self.assertEqual(intent["owner"], "agent/po")
+                    for field in ("outcomeMismatch", "omittedPreservation", "wrongOwner", "unresolved"):
+                        self.assertTrue(intent[field])
+                    self.assertRegex(intent["replacement"], "^[0-9a-f]{64}$")
+                elif key == "Q32":
+                    self.assertTrue(effects["staleAssignmentRejected"])
+                    self.assertTrue(effects["staleProof"])
+                    self.assertTrue(effects["digestMismatch"])
+                    self.assertTrue(effects["rebound"])
+                    self.assertTrue(effects["supported"])
+                else:
+                    routing = effects["specialistRouting"]
+                    self.assertIn("component differs from architect", routing["mismatchedScope"])
+                    self.assertIn("owner and expected revision required", routing["crossScopeWrite"])
+                    for item, address in (("access-design", "agent/aa/access/orders"),
+                                          ("schema-design", "agent/aa/database/orders-schema")):
+                        receipt = routing["receipts"][item]
+                        self.assertEqual(receipt["actor"], address)
+                        self.assertRegex(receipt["assignment"], "^[0-9a-f]{64}$")
+                        self.assertRegex(receipt["publication"], "^[0-9a-f]{64}$")
+
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
             output = Path(tmp)
