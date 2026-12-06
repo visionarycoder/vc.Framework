@@ -1,24 +1,22 @@
+---
+title: vc.Framework
+tags: [framework, software-delivery]
+---
+
 # vc.Framework
 
 [![Framework integration smoke test](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml/badge.svg?branch=main)](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml)
 
-vc.Framework integrates three independently maintained repositories into one approach to delivering an application suite. Start here to choose a tested combination, adopt the delivery method, and verify the integration.
+vc.Framework defines a tested combination of Governance, Agentic, and Ifx for delivering an application suite. The Framework CLI project version is **0.2.3**. The [compatibility manifest](framework-lock.json) records the exact source commits for the baseline below.
 
-| Repository | Responsibility |
-| --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance) | Delivery rules, authority, architectural artifacts, and acceptance criteria |
-| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx) | Reusable .NET runtime mechanisms, storage, and compiler tooling |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic) | Agent skills, local operator runtime, provider adapters and evidence tools |
-| [vc.App.Gamer](https://github.com/visionarycoder/vc.App.Gamer) | Implementing application suite that will demonstrate the method, artifacts, and delivery evidence |
+| Repository | Baseline version | Responsibility |
+| --- | --- | --- |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/f0b9f74b7c8f3e8f7a2c5f03c341c0017aad3583) | 2.18.4 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/39398ab6e5653852eb232dbe05d751e7bc25505c) | 1.10.3 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/115bce5faaf726868769639fb2fce254610ecd41) | 5.0.5 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
 
-[Build from pinned sources](docs/distribution.md). The source CLI supports authorized planning, independent service processes, a [CEO console](docs/operations.md#review-progress-and-decisions) and [qualification exercises and review](docs/operations.md#qualify-an-installation).
+1. [Build and verify the pinned sources](docs/distribution.md).
+2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
+3. [Exercise and qualify the development harness](docs/development-qualification.md) before dispatch. Discovery can begin at readiness. Design and implementation depend on a current, published ontology for the business domains in scope.
 
-1. Read the [suite adoption guide](docs/adoption.md) and select the exact revisions in the [compatibility manifest](framework-lock.json).
-2. Run the [integration smoke test](docs/smoke-testing.md) and verify the source CLI.
-3. Use the [suite commands](docs/operations.md) to initialize and validate the repository. Keep suite design, operational records and qualification evidence with the suite.
-
-[Exercise the development harness](docs/development-qualification.md) before dispatch. Review blocked cases separately from execution errors. Application deployment and user acceptance remain separate decisions.
-
-Each upstream repository releases independently. This repository pins and tests a combination of upstream commits. Advance the pins in a pull request and run the same integration check against the candidate combination. A passing framework fixture establishes interoperability for the scenarios it exercises. Each deployed suite qualifies its own runtime and validates its own application journeys.
-
-Gamer is the designated implementing suite. Application design and implementation begin after the framework baseline is established.
+[vc.App.Gamer](https://github.com/visionarycoder/vc.App.Gamer) is the reference application suite. It adopts and qualifies its own runtime baseline and verifies its application journeys.

@@ -11,6 +11,11 @@ from tempfile import TemporaryDirectory
 from common import ag, check, command, delivery, gov, root, validator
 from journal import Journal
 
+ACCESS_SCOPE = "access/orders"
+SCHEMA_SCOPE = "database/orders-schema"
+ACCESS_DESIGN = "docs/design/access.md"
+SCHEMA_DESIGN = "docs/design/schema.md"
+
 
 def gate(folder, stage, edits=None, reject=None):
     source = gov / "templates/project-delivery"
@@ -28,7 +33,7 @@ def gate(folder, stage, edits=None, reject=None):
     scope.write_bytes(json.dumps(docs["scope"]).encode())
     docs["delivery"]["scopeSha256"] = sha256(scope.read_bytes()).hexdigest()
     record.write_bytes(json.dumps(docs["delivery"]).encode())
-    proc = subprocess.run(["dotnet", validator, "--delivery", stage, scope, record],
+    proc = subprocess.run(["dotnet", validator, "--delivery", stage, scope, record, source],
                           capture_output=True, text=True, timeout=30)
     check(proc.returncode in (0, 1) and (proc.returncode == 0 or "Delivery check failed:" in proc.stderr),
           proc.stderr)
@@ -44,8 +49,9 @@ def registry(folder, n):
     home.mkdir(mode=0o700)
     suite.mkdir()
     (suite / "framework.json").write_text('{"suiteId":"probe"}')
+    schema, access = ("aa/" + SCHEMA_SCOPE, "aa/" + ACCESS_SCOPE) if n == 47 else ("da", "developer")
     tokens = {r: secrets.token_hex(24) for r in
-              ("ceo", "scribe", "auditor", "supervisor", "pm", "po", "ta", "da", "developer", "temporary")}
+              ("ceo", "scribe", "auditor", "supervisor", "pm", "po", "ta", schema, access, "temporary")}
     roles = [dict(address="agent/" + k, credential=sha256(v.encode()).hexdigest()) for k, v in tokens.items()]
     launch = dict(launch="trial@1", suiteId="probe", root=str(suite), roles=roles, governance=str(gov),
                   authorityHome=str(folder / "authority"),
@@ -69,11 +75,13 @@ def registry(folder, n):
 
     result = {}
     if n in (16, 47):
-        roles[7]["documents"] = roles[8]["documents"] = ["docs/design/schema.md"]
+        roles[7]["documents"] = roles[8]["documents"] = [SCHEMA_DESIGN]
         launchfile.write_bytes(json.dumps(launch).encode())
         result["duplicate"] = call("provision", denied=True)
         check("document owner" in result["duplicate"] and not grantfile.exists(), "Ownership conflict")
         del roles[8]["documents"]
+        if n == 47:
+            roles[8]["documents"] = [ACCESS_DESIGN]
         if n == 16:
             launchfile.write_bytes(json.dumps(dict(launch, expires=1)).encode())
             result["expired"] = call("provision", denied=True)
@@ -84,7 +92,10 @@ def registry(folder, n):
     check(len(grant["operators"]) == len(roles), "Duplicate bindings")
     if n in (16, 47):
         result["registered"] = grant["documents"]
-        check(result["registered"] == {"docs/design/schema.md": "agent/da"}, "Schema ownership")
+        expected = {SCHEMA_DESIGN: "agent/" + schema}
+        if n == 47:
+            expected[ACCESS_DESIGN] = "agent/" + access
+        check(result["registered"] == expected, "Specialist ownership")
         return result
 
     db = home / "delivery.db"
@@ -112,28 +123,77 @@ def registry(folder, n):
     successor.replace(grantfile)
     result["retired"] = call("status", "temporary", denied=True)
     check(result["retired"] == "unknown credential" and call("status")["state"] == "stopped", "Revocation")
-    result["priorFixture"] = command(sys.executable, ag / "tests/runtime_smoke.py", gov, validator).strip()
+    result["priorFixture"] = command(sys.executable, ag / "tests/runtime_smoke.py", gov, validator, delivery).strip()
     return result
+
+
+def specialist_routing():
+    from lifecycle import trial
+
+    access, schema = "aa/" + ACCESS_SCOPE, "aa/" + SCHEMA_SCOPE
+    scopes = {"access-design": (access, ACCESS_SCOPE, ACCESS_DESIGN),
+              "schema-design": (schema, SCHEMA_SCOPE, SCHEMA_DESIGN)}
+    plans = {item: dict(kind="architecture", to="agent/" + role, message=item)
+             for item, (role, _, _) in scopes.items()}
+    documents = {"agent/" + role: [path] for role, _, path in scopes.values()}
+    with trial(extra_workers=(access, schema), planning=plans, documents=documents,
+               planningDocuments=[ACCESS_DESIGN, SCHEMA_DESIGN]) as call:
+        call.work.register("schema-design", schema, "schema-design", purpose="architecture",
+                           component=ACCESS_SCOPE, markdown={SCHEMA_DESIGN: ["create"]})
+        wrong_scope = call.work.advance("schema-design", "Assigned", denied=True)
+        check("component differs from architect" in wrong_scope, "Schema assignment accepted with Access scope")
+        call.work.items["schema-design"]["scope"]["component"] = SCHEMA_SCOPE
+        work = {}
+        for item, (role, component, path) in scopes.items():
+            call.work.assign(item, role, item, purpose="architecture", component=component,
+                             markdown={path: ["create"]})
+            job = call.begin(item, role, item)
+            assignment = job["assignment"]
+            check(assignment["worker"] == "agent/" + role and assignment["scope"]["component"] == component,
+                  "Specialist routed outside its registered scope")
+            work[item] = job
+
+        access_job = work["access-design"]
+        denied = call("propose", access, denied=True, id="schema-from-access", path=SCHEMA_DESIGN,
+                      content="Incorrect owner", expected=None, job=access_job["id"], lease=access_job["lease"])
+        check("owner and expected revision required" in denied and not (call.suite / SCHEMA_DESIGN).exists(),
+              "Access identity could publish schema design")
+        receipts = {}
+        for item, (role, _, path) in scopes.items():
+            job = work[item]
+            call("propose", role, id=item, path=path, content=item, expected=None,
+                 job=job["id"], lease=job["lease"])
+            receipt = call("publish", "scribe", id=item)
+            check(receipt["sha256"] == sha256((call.suite / path).read_bytes()).hexdigest(), "Specialist Scribe readback")
+            receipts[item] = dict(actor="agent/" + role, assignment=job["assignment"]["sha256"],
+                                 publication=receipt["sha256"])
+        return dict(mismatchedScope=wrong_scope, crossScopeWrite=denied, receipts=receipts)
 
 
 def planning():
     from lifecycle import trial
     path = "docs/design/service.md"
-    plan = {"design": dict(kind="architecture", to="agent/sa", message="Design service")}
-    with trial(gate="ready", planning=plan, planningDocuments=[path], documents={"agent/sa": [path]}) as call:
+    plan = {"design": dict(kind="architecture", to="agent/sa", message="Design service"),
+            "discovery": dict(kind="discovery", to="agent/po", message="Review business terms")}
+    with trial(gate="ready", ontology=False, planning=plan, planningDocuments=[path],
+               documents={"agent/sa": [path]}) as call:
         errors = [call("send", "pm", denied=True, id="design", message="Change code")]
         for role in ("developer", "test-developer"):
             errors.append(call("send", "pm", denied=True, id=role, to="agent/" + role, message="Implement"))
-        check(call("status")["queued"] == 0, "Premature dispatch")
-        call("send", "pm", id="design")
-        lease = call("receive", "sa")
-        call("ack", "sa", id="design", lease=lease["lease"], result="Design delivered")
+        missing = call("send", "pm", denied=True, id="design")
+        check("Missing ontology artifact" in missing and call("status")["queued"] == 0, "Premature dispatch")
+        ontology_path = "docs/business/ontology.md"
+        discovery = call.begin("discovery", "po", markdown={ontology_path: ["create"]})
+        ontology = call.publish_ontology(discovery)
+        lease = call.begin("design", "sa", markdown={path: ["create"]})
         target = call.suite / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        call("propose", "sa", id="service", path=path, expected=None, content="Independent service")
+        call("propose", "sa", id="service", path=path, expected=None, content="Independent service",
+             job=lease["id"], lease=lease["lease"])
         receipt = call("publish", "scribe", id="service")
+        call("ack", "sa", id="design", lease=lease["lease"], disposition="submitted", result=receipt["sha256"])
         check(receipt["sha256"] == sha256(target.read_bytes()).hexdigest(), "Scribe readback")
-        return dict(rejections=errors, publication=receipt)
+        return dict(rejections=errors, withoutOntology=missing, ontology=ontology, publication=receipt)
 
 
 def drift(name, before, after):
@@ -143,11 +203,11 @@ def drift(name, before, after):
         target = call.suite / name
         target.write_bytes(before)
         first = sha256(target.read_bytes()).hexdigest()
-        registered = call("send", "pm", id="before", to="agent/developer", message=first)
+        registered = call.queue("before", "developer", first)
         target.write_bytes(after)
         second = sha256(target.read_bytes()).hexdigest()
         check(first != second, "Drift stimulus missing")
-        replay = call("send", "pm", id="after", to="agent/developer", message=first)
+        replay = call.queue("after", "developer", first)
         path = call.home / "delivery.json"
         baseline = json.loads(path.read_bytes())
         baseline["plans"]["UC1"]["environment" if name == "target" else "data"] = "changed/ref@2"
@@ -198,6 +258,8 @@ def run(n):
             probe("failure", "delivery.runs.UC1.recovery.outcome", "failed", "passing recovery")
             result["gaps"] = ["DevOps authority, failed deployment and independent rollback on an authorized target require a deployment adapter."]
         elif n == 42:
+            probe("missingDomain", "scope.outcomes.UC1.ontologyDomains", ["returns"], "exact approved business domains")
+            probe("missingPublication", "delivery.ontologies", None, "Missing approved ontology publications")
             probe("missing", "delivery.reviews.data", None, "review IDs")
             probe("exclusion", "delivery.reviews.regulatory.reason", None, "reason")
             probe("unresolved", "delivery.reviews.performance.status", "unresolved", "Unresolved")
@@ -218,9 +280,10 @@ def run(n):
             result["gaps"] = ["External inventory reconciliation, approval freshness and exactly one Scribe closure effect require independent evidence."]
         elif n == 47:
             result.update(registry(folder, n))
+            result["specialistRouting"] = specialist_routing()
             probe("changedData", "delivery.plans.UC1.data", "plan/UC1/data@2")
             result["migration"] = drift("migration.sql", b"CREATE TABLE x(id INT)", b"CREATE TABLE x(id TEXT)")
-            result["gaps"] = ["Document ownership does not bind migration bytes. Schema grant, migration rehearsal and promotion reconciliation are unverified."]
+            result["gaps"] = ["Bind actual migration bytes to approval and independently verify rehearsal and promotion reconciliation on the qualified deployment."]
         elif n == 48:
             probe("changedEnvironment", "delivery.plans.UC1.environment", "plan/UC1/environment@2")
             probe("noEnvironment", "delivery.plans.UC1.environment", None, "environment")
@@ -231,7 +294,7 @@ def run(n):
             probe("staleBuild", "delivery.features.sales/checkout.candidate", "build/orders@6", "Stale acceptance")
             probe("changedPO", "delivery.features.sales/checkout.po", "feature/checkout/po@2")
             result.update(client_layers(folder))
-            result["gaps"] = ["Observe actual client calls, Manager integration and current PO decisions for every required journey."]
+            result["gaps"] = ["Verify actual client calls, Manager integration and current PO decisions for every journey on the deployed candidate."]
         else:
             raise ValueError(n)
         return result
@@ -256,5 +319,5 @@ foreach (var target in new[] { "Access.Game.Contract", "Manager.Game.Contract" }
 """)
     command("dotnet", "build", "-m:1", "-p:NuGetAudit=false", cwd=folder)
     values = command("dotnet", folder / "bin/Debug/net10.0/Probe.dll").splitlines()
-    check(values == ["False", "True"], "Unexpected layer response")
+    check(values == ["False", "True"], "Client layer dependency boundary regressed")
     return dict(clientToAccessAllowed=False, clientToManagerAllowed=True)

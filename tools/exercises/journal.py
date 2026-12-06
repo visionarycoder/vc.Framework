@@ -28,6 +28,9 @@ class Journal:
                        "logical-software-integrity/change-set.lsi.json"):
             path = gov / "templates" / source
             (self.evidence / path.name).write_bytes(path.read_bytes())
+        ontology = Path("docs/business/ontology.md")
+        (self.evidence / ontology).parent.mkdir(parents=True)
+        (self.evidence / ontology).write_bytes((gov / "templates/project-delivery" / ontology).read_bytes())
         self.call("init", *self.identity)
         self.call("activate", *self.identity, 0)
 
@@ -42,20 +45,18 @@ class Journal:
 
     def advance(self, item, revision, target, *, reject=None, omit=None, execution="run1",
                 candidate="build@1", kind="contract", dependencies=None, worker=False,
-                generation=1, request=None, held=False, publication=None):
+                generation=1, request=None, held=False, scope=None, artifact=None,
+                publication=None, publications=None):
         change = dict(Item=item, Kind=kind, Target=target, Expected=revision,
                       RequestId=request or f"{item}-{revision}", Actor="developer" if worker else "manager",
                       Execution=execution, Generation=f"pm@{generation}", Dependencies=dependencies or {})
-        keys = ("observation request scope criteria owners assignment reviewerList dependencies plan authority "
+        keys = ("observation request scope criteria owners assignment reviewerList dependencies plan confirmation authority "
                 "diff lineage approvals independentVerification reconciliation resolution revocation reason "
                 "invalidation planned publication lsi integrated")
         receipts = {key: key + "@1" for key in keys.split()}
         receipts.update(candidate=candidate, generation=change["Generation"])
-        if kind == "service" and target in self.states[2:] and omit != "publication":
-            if publication is None and reject is None:
-                publication = self.contracts(dependencies)
-            if publication is not None:
-                receipts["publication"] = publication
+        if publication is not None:
+            receipts["publication"] = publication
         receipts.pop(omit, None)
         with TemporaryDirectory(dir=self.db.parent) as tmp:
             action, control = Path(tmp) / "request.json", Path(tmp) / "control.json"
@@ -63,7 +64,9 @@ class Journal:
             control.write_bytes(json.dumps(dict(Suite=self.identity[0], Launch=self.identity[1],
                 Generation=change["Generation"], Manager="manager", Item=item, Kind=kind, Worker="developer",
                 Execution=execution, RequestHash=digest(action), Held=held, Receipts=receipts,
-                Digests={p.name: digest(p) for p in self.evidence.iterdir()})).encode())
+                Assignment=scope, ContractPublications=publications,
+                ContractArtifact=artifact if target in ("Accepted", "Completed") else None,
+                Digests={p.name: digest(p) for p in self.evidence.iterdir() if p.is_file()})).encode())
             return self.call("advance", action, control, self.evidence, reject=reject)
 
     def progress(self, item, count, **kwargs):
@@ -71,10 +74,40 @@ class Journal:
             result = self.advance(item, rev, state, worker=rev in (3, 4), **kwargs)
         return result
 
-    def contracts(self, dependencies):
-        while pending := self.call("next"):
-            publish(self, pending)
-        return self.call("contract-publication", json.dumps(dependencies))["Reference"]
+    def publish_contract(self, producer, contents, *, reject=None, **overrides):
+        item = producer["Address"].removeprefix("work/")
+        artifact = json.loads(producer["Content"])["Control"]["ContractArtifact"]
+        observation = dict(Suite=self.identity[0], Launch=self.identity[1], Generation="pm@1",
+                           Producer=item, ProducerRevision=producer["Revision"], ProducerSha256=producer["Sha256"],
+                           Retrieval="local/" + artifact["Artifact"], PublishGrant="decision/build-grant@1",
+                           Readback=f"readback/{item}@1")
+        observation.update(overrides)
+        with TemporaryDirectory(dir=self.db.parent) as tmp:
+            path = Path(tmp)
+            (path / "observation.json").write_bytes(json.dumps(observation).encode())
+            (path / "artifact.bin").write_bytes(contents)
+            return self.call("publish-contract", path / "observation.json", path / "artifact.bin", reject=reject)
+
+
+def contract_artifact(component, contents, revision=1):
+    return dict(Owner="agent/aa/" + component, Approval="approvals@1", Verification="independentVerification@1",
+                Artifact=f"package/{component}@{revision}", Version=f"{revision}.0.0",
+                SourceRevision=f"source/{component}@{revision}", Sha256=sha256(contents).hexdigest())
+
+
+def bind_contracts(primary, *required):
+    dependencies, publications, inputs = {}, {}, {}
+    for record in (primary, *required):
+        proof = json.loads(record["Content"])
+        observer, artifact = proof["Observation"], proof["Artifact"]
+        item = observer["Producer"]
+        dependencies[item] = observer["ProducerRevision"]
+        publications[item] = f"{record['Address']}@{record['Revision']}"
+        inputs[artifact["Artifact"]] = artifact["Sha256"]
+    owner = json.loads(primary["Content"])["Artifact"]["Owner"]
+    return dict(kind="service", dependencies=dependencies, publications=publications,
+                publication=f"{primary['Address']}@{primary['Revision']}",
+                scope=dict(owner=owner, inputs=inputs, preserve={}))
 
 
 def publish(j, expected):
@@ -147,51 +180,57 @@ def status(n, receipt):
     from lifecycle import trial
     name = "docs/plan/status.md"
     owner = "sa" if n == 51 else "pm"
-    with trial(documents={"agent/" + owner: [name]}) as call:
-        if n == 51:
-            call("send", "pm", id="event", to="agent/sa", message="record")
-            job = call("receive", "sa")
+    plan = {"event": dict(kind="planning", to="agent/pm", message="record")} if owner == "pm" else {}
+    with trial(documents={"agent/" + owner: [name]}, planning=plan) as call:
+        job = call.begin("event", owner, "record", markdown={name: ["create"]})
+        proof = dict(job=job["id"], lease=job["lease"])
         data = f"{receipt['RequestId']} revision {receipt['Revision']} Requested"
-        call("propose", owner, id="initial", path=name, content=data, expected=None)
+        call("propose", owner, id="initial", path=name, content=data, expected=None, **proof)
         output = call("publish", "scribe", id="initial")
         if n == 19:
-            output["ownerRetry"] = call("propose", owner, id="initial", path=name, content=data, expected=None)
+            output["ownerRetry"] = call("propose", owner, id="initial", path=name, content=data, expected=None, **proof)
             check(output["ownerRetry"] == {"id": "initial"}, "Owner replay changed the original request")
         if n == 20:
-            call("propose", owner, id="different", path=name, content="changed", expected=None)
+            call("propose", owner, id="different", path=name, content="changed", expected=None, **proof)
             reason = call("publish", "scribe", denied=True, id="different")
             check(reason == "destination revision changed", reason)
             output["conflict"] = reason
             notes = call("notices", owner)
             check(len(notes) == 1 and notes[0]["reason"] == reason and notes == call("notices", "auditor"),
-                  "Owner and Auditor didn't receive the conflict")
+                  "Owner and Auditor did not receive the revision conflict")
             output["notices"] = notes
         if n == 51:
             call("restart")
             call("ack", "sa", denied=True, id="event", lease=job["lease"], result="lost")
-            call("retry", "pm", id="event", reconciliation="read-back")
+            call.work.reassign("event")
+            call("retry", "pm", id="event")
             job = call("receive", "sa")
         check(call("publish", "scribe", id="initial") == {"sha256": output["sha256"]}, "View retry changed")
         check(digest(call.suite / name) == output["sha256"] == sha256(data.encode()).hexdigest(), "Wrong view")
         if n == 51:
             call("ack", "sa", id="event", lease=job["lease"], result=output["sha256"])
             output["replay"] = call("send", "pm", id="event", to="agent/sa", message="record")
-            check(output["replay"]["state"] == "completed" and call("receive", "sa") is None, "Duplicate outcome")
+            check(output["replay"]["state"] == "responded" and call("receive", "sa") is None, "Duplicate outcome")
             call("send", "pm", denied=True, id="event", to="agent/sa", message="changed")
         return output
 
 
 def dependency(j):
-    j.progress("api", 7)
-    old = dict(kind="service", dependencies={"api": 7})
+    first_bytes = b"first contract"
+    first = contract_artifact("api", first_bytes)
+    producer = j.progress("api", 7, scope=dict(owner=first["Owner"], preserve={}), artifact=first)
+    old = bind_contracts(j.publish_contract(producer, first_bytes))
     j.progress("consumer", 3, **old)
     j.advance("api", 7, "Blocked")
     denied = [j.advance("consumer", 3, "In Progress", worker=True, reject="stale dependency", **old)]
     j.advance("consumer", 3, "Blocked", **old)
     denied.append(j.advance("consumer", 4, "In Progress", worker=True, reject="unavailable", **old))
+    next_bytes = b"second contract"
+    next_artifact = contract_artifact("api", next_bytes, revision=2)
     for i in range(1, 7):
-        j.advance("api", 7 + i, j.states[i], worker=i in (3, 4), execution="new")
-    fresh = dict(kind="service", dependencies={"api": 14})
+        producer = j.advance("api", 7 + i, j.states[i], worker=i in (3, 4), execution="new",
+                             scope=dict(owner=next_artifact["Owner"], preserve={}), artifact=next_artifact)
+    fresh = bind_contracts(j.publish_contract(producer, next_bytes))
     j.advance("consumer", 4, "Defined", **fresh)
     denied.append(j.advance("consumer", 5, "Assigned", reject="Retired execution", **fresh))
     renewed = dict(**fresh, execution="new")
@@ -199,8 +238,7 @@ def dependency(j):
     denied.append(j.advance("consumer", 6, "In Progress", worker=True, reject="Reconcile", **fresh))
     j.advance("consumer", 6, "In Progress", worker=True, **renewed)
     j.advance("consumer", 7, "Ready for Review", worker=True, **renewed)
-    denied.append(j.advance("consumer", 8, "Accepted", candidate="changed@2", reject="Changed candidate",
-                            publication=j.contracts(fresh["dependencies"]), **renewed))
+    denied.append(j.advance("consumer", 8, "Accepted", candidate="changed@2", reject="Changed candidate", **renewed))
     denied.append(j.advance("consumer", 8, "Accepted", omit="independentVerification",
                             reject="independentVerification", **renewed))
     j.advance("consumer", 8, "Accepted", **renewed)
@@ -293,21 +331,24 @@ def portable(n, home):
         check(digest(fresh / "design.md") == ref["sha256"], "Changed artifact on restore")
         path, db = home / "plan.json", home / "projection.db"
         path.write_bytes(json.dumps(plan).encode())
-        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path), ok=False)
+        restore = ("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path))
+        command(*restore, ok=False)
         check(not db.exists(), "Restore created a projection without its artifacts")
-        artifact_store = home / "artifacts"
-        artifact_store.mkdir()
-        recovered = artifact_store / ref["sha256"]
+        artifacts = home / "artifacts"
+        artifacts.mkdir()
+        command(*restore, artifacts, ok=False)
+        check(not db.exists(), "Restore accepted an absent artifact")
+        recovered = artifacts / ref["sha256"]
         recovered.write_bytes(b"changed")
-        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path),
-                artifact_store, ok=False)
+        command(*restore, artifacts, ok=False)
         check(not db.exists(), "Restore accepted a changed artifact")
         recovered.write_bytes((fresh / "design.md").read_bytes())
-        command("dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path), artifact_store)
+        command(*restore, artifacts)
         row = json.loads(command("dotnet", delivery, "read", db, "agent/sa"))
         check(row["Sha256"] == original and row["Revision"] == 1, "Projection differs from Git")
         command("dotnet", delivery, "activate", db, "orders", "decision/launch@1", "0", ok=False)
-        return dict(replayed=original, revision=revision, missingArtifactRejected=missing["revision"],
+        return dict(replayed=original, revision=revision, missingArtifactRejected=True,
+                    changedArtifactRejected=True, missingAtRevision=missing["revision"],
                     gaps=["Former-host revocation, pending-effect reconciliation and disconnected authority unproven."])
     finally:
         f.doCleanups()
@@ -333,7 +374,7 @@ def authority(home):
         check(proc.returncode == 1 and not proc.stderr and not (home / "runtime.db").exists(),
               "Duplicate suite authority initialized a runtime store")
         duplicate = json.loads(proc.stdout)
-        check(duplicate.get("error") == "suite already has a different authoritative host", "Wrong authority rejection")
+        check("different authoritative host" in duplicate["error"], "Wrong authority rejection")
         directory = suite / ".agentic/shared/agents/stranger"
         directory.mkdir(parents=True)
         (directory / "manifest.json").write_text('{"address":"agent/stranger"}')
@@ -342,12 +383,12 @@ def authority(home):
         for address in ("agent/stranger", "agent/../sa", "other/agent/sa"):
             rejected[address] = call("send", "pm", denied=True, id="foreign", to=address, message="trial")
         check(initial == call("status")["agents"] and "agent/stranger" not in initial, "Forged registration")
-        call("send", "pm", id="local", to="agent/sa", message="trial")
+        call.queue("local", "sa", "trial")
         check(call("receive", "sa")["id"] == "local", "Mailbox mismatch")
         check(call("receive", "sa") is None, "Duplicate delivery")
         return dict(rejected=rejected, secondStore=duplicate.get("state", duplicate.get("error")),
                     generation=call("status")["generation"], gaps=[
-            "One machine and two worktrees. Cross-host authentication and single-authority enforcement unproven."])
+            "Exercise authenticated clients and authority ownership on different installed hosts."])
 
 
 def run(n):

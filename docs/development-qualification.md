@@ -5,7 +5,7 @@ tags: [framework, development, qualification]
 
 # Development harness qualification
 
-Development readiness concerns the controls that govern work on a suite. A user can defer installation on their PC until the MVP is available. A development decision grants no application release, deployment or user acceptance authority.
+Development qualification exercises the controls that govern work on a suite. Application release, deployment, and user acceptance each require their own evidence and decision.
 
 ## Run the complete diagnostic inventory
 
@@ -25,7 +25,11 @@ The driver reads the adopted onboarding table and rejects missing or duplicate r
 | Q19–Q20, Q22, Q30, Q45–Q46, Q50–Q53 | Scribe, journal conflicts, authority, publication and reconstruction |
 | Q26–Q29, Q31–Q32 | Plan reuse, debt, extraction and contract publication |
 
-The source exercises make actual scoped TypeScript edits, run a test against a separate copy of the frozen checkout, and drive the protected journal through review and acceptance. They challenge open debt without a CEO deferral, an old contract publication receipt, a retired address, a second runtime home in the same authority registry, and a restore with missing or changed artifact bytes. The Client probe checks the allowed Manager dependency and rejected Access dependency using the pinned Ifx source.
+Q42 exercises discovery at readiness, rejects design dispatch without a current published ontology, and retries the registered design after Product Owner approval and Scribe publication. It also checks domain coverage and required terminology evidence.
+
+Q26 opens an increment after an approved Surface Area review, challenges incomplete and duplicate plans, and exercises scoped writes against current approval and source revisions. It covers the production, test, infrastructure, and generated-file cases and verifies that denied effects preserve the checkout. Q49 checks the allowed Client-to-Manager boundary against the pinned Ifx source. Q53 checks that missing or changed artifact bytes prevent reconstruction.
+
+The source exercises make scoped edits, run independent tests in a separate copy of the frozen checkout, and drive the journal through review and acceptance. They also exercise open debt and its CEO deferral route, retirement with outstanding work, a second runtime home in the same authority registry, and exact contract publication prerequisites.
 
 The baseline identifies the run, source revision and build hashes. Each case file contains the measured effects or error. Check its SHA-256 against `summary.json`. Store the complete directory under independent custody. Do not commit private traces.
 
@@ -53,4 +57,4 @@ On the protected host, the CEO, PM or auditor checks the current decision withou
 python tools/framework.py host readiness --suite PATH --json
 ~~~
 
-A nonzero exit blocks readiness. Retain the decision digest and generation from a successful check. Recheck before dispatch and after any baseline change. The ready gate permits registered planning. Implementation requires the planned gate. Application integration, deployment and user acceptance have their own evidence.
+A nonzero exit blocks readiness. Retain the decision digest and generation from a successful check. Recheck before dispatch and after any baseline change. The `ready` gate permits registered discovery and scheduling. Verify `design` for the published ontology prerequisite before dependent design work. Implementation requires `planned`. See [host dispatch](operations.md#provision-and-run-services) for the gate checks.

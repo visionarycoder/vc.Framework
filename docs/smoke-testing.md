@@ -1,8 +1,13 @@
+---
+title: Framework and application smoke testing
+tags: [framework, smoke-testing, verification]
+---
+
 # Smoke testing
 
 ## Framework integration
 
-Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 runtime, and the .NET SDK pinned by vc.Ifx in its `global.json`. Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json).
+Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/82ff4ac5f26685335856064f275e651afd7e14c6/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json).
 
 From the framework checkout:
 
@@ -10,9 +15,9 @@ From the framework checkout:
 python tools/smoke.py --checkouts <common-checkout-directory>
 ```
 
-The command verifies the pins, builds the Governance validator and Ifx runtime, builds the Agentic delivery adapter against those binaries, and runs Agentic's cross-repository fixture in a disposable environment. It returns nonzero on a pin mismatch, build failure, or fixture failure. The fixture exercises durable PM generation checks, work transitions, receipts, and publication behavior. A second fixture provisions an isolated host, tests the delivery validator against synthetic qualification records and dispatches a single approved planning assignment through a local HTTP test provider. It checks that implementation is refused until planned and that missing evidence blocks restart. Neither fixture qualifies a deployed suite.
+The command verifies the pins, builds the Governance Validator and Ifx runtime, and builds the Agentic delivery adapter against those binaries. The delivery fixture checks PM generation, work transitions, receipts, and publication. The runtime fixture exercises discovery before ontology publication, design after a current publication, stale assignment blocking, and implementation dispatch with planned evidence. It uses a local HTTP test provider and synthetic qualification records. The command returns nonzero on a pin mismatch, build failure, or fixture failure. Use the [protected qualification procedure](development-qualification.md#protected-run-and-decision) for the deployed suite.
 
-GitHub Actions runs the same command. When component repositories require authentication, set the `FRAMEWORK_READ_TOKEN` repository secret to a credential with read access to the pinned repositories. Public components can be checked out with the default workflow token.
+GitHub Actions also runs the qualification exercise tests and verifies the Framework source CLI on Windows and Linux. When component repositories require authentication, set the `FRAMEWORK_READ_TOKEN` repository secret to a credential with read access to the pinned repositories. Public components can be checked out with the default workflow token.
 
 ## Application suite smoke test
 

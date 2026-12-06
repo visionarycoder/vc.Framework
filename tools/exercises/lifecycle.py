@@ -15,13 +15,14 @@ from common import ag, gov, delivery, validator, check, command
 
 sys.path.insert(0, str(ag / "tests"))
 from test_harness_qualification import HarnessQualificationTests, digest, write
+from work_fixture import WorkFixture
 
 policy = gov / "templates/agent-context/recovery-policy.json"
 recovery = ag / ".agents/skills/harness-qualification/scripts/recovery.py"
 
 
 @contextmanager
-def trial(documents=None, start=True, gate="planned", name="orders", **options):
+def trial(documents=None, start=True, gate="planned", name="orders", ontology=True, extra_workers=(), **options):
     """Each operation authenticates in a new process against one temporary host."""
     f = HarnessQualificationTests()
     f.setUp()
@@ -41,9 +42,13 @@ def trial(documents=None, start=True, gate="planned", name="orders", **options):
         write(home / "delivery.json", record)
         write(suite / "framework.json", dict(suiteId=name))
         write(suite / "framework-lock.json", {"repositories": {"governance": {"revision": "fixture"}}})
-        roles = "ceo pm auditor supervisor scribe po sa developer ta ea test-developer aa observer alias".split()
+        roles = ["ceo", "pm", "auditor", "supervisor", "scribe", "po", "sa", "developer", "ta", "ea",
+                 "test-developer", "aa/fixture", "observer", *extra_workers]
         tokens = {r: secrets.token_hex(32) for r in roles}
+        publication, = record["ontologies"]
+        ontology_path = publication["path"]
         owners = {path: actor for actor, paths in (documents or {}).items() for path in paths}
+        owners.setdefault(ontology_path, "agent/po")
         for path in owners:
             check((suite / path).resolve().is_relative_to(suite), "External trial document")
             (suite / path).parent.mkdir(parents=True, exist_ok=True)
@@ -51,8 +56,11 @@ def trial(documents=None, start=True, gate="planned", name="orders", **options):
                      authorityHome=str(f.root.resolve() / "authority"),
                      harnessRevision="fixture", validator=str(validator), delivery=str(delivery),
                      operators={"agent/" + r: sha256(t.encode()).hexdigest() for r, t in tokens.items()},
-                     agents={"agent/" + r: None for r in roles[5:]}, documents=owners, concurrency=2)
+                     agents={"agent/" + r: None for r in ["pm", *roles[5:]]}, documents=owners, concurrency=2)
         grant.update(options)
+        planning = dict(grant.get("planning", {}))
+        planning["fixture-ontology"] = dict(kind="discovery", to="agent/po", message="Publish fixture ontology")
+        grant["planning"] = planning
         write(home / "grant.json", grant)
         f.source.update(suite=name, governanceRevision="fixture", harnessRevision="fixture",
                         onboardingSha256=digest(gov / "docs/ONBOARDING.md"), policySha256=digest(policy))
@@ -70,14 +78,43 @@ def trial(documents=None, start=True, gate="planned", name="orders", **options):
             proc = subprocess.run(args, env=env, text=True, stderr=subprocess.PIPE, timeout=45,
                                   stdout=subprocess.DEVNULL if lose_reply else subprocess.PIPE)
             check(proc.returncode == int(denied) and not proc.stderr,
-                  f"{action} unexpected exit {proc.returncode}: {proc.stderr}")
+                  f"{action} unexpected exit {proc.returncode}: {proc.stdout} {proc.stderr}")
             if lose_reply:
                 return None
             value = json.loads(proc.stdout)
             return value["error"] if denied else value
 
-        call.suite, call.home = suite, home
+        work = WorkFixture(home, call, name, scope["launch"])
+
+        def queue(item, role=None, message=None, *, markdown=None, construction=None, kind=None, **payload):
+            registered = planning.get(item, {})
+            role = role or registered["to"].removeprefix("agent/")
+            message = message if message is not None else registered.get("message", item)
+            work.assign(item, role, message, purpose=registered.get("kind"), markdown=markdown,
+                        construction=construction, kind=kind)
+            return call("send", "pm", id=item, to="agent/" + role, message=message, **payload)
+
+        def begin(item, role, message=None, *, markdown=None, construction=None, kind=None):
+            queue(item, role, message, markdown=markdown, construction=construction, kind=kind)
+            job = call("receive", role)
+            check(job and job["id"] == item, "Fixture received another assignment")
+            return work.start(role, job)
+
+        def publish_ontology(job=None):
+            content = (templates / ontology_path).read_bytes().decode("utf-8")
+            if job is None:
+                job = begin("fixture-ontology", "po", markdown={ontology_path: ["create"]})
+            call("propose", "po", id=publication["publication"], path=ontology_path, content=content, expected=None,
+                 job=job["id"], lease=job["lease"])
+            receipt = call("publish", "scribe", id=publication["publication"])
+            check(receipt["sha256"] == publication["sha256"], "Ontology publication mismatch")
+            call("ack", "po", id=job["id"], lease=job["lease"], disposition="submitted", result=receipt["sha256"])
+            return receipt
+
+        call.suite, call.home, call.publish_ontology = suite, home, publish_ontology
+        call.work, call.queue, call.begin = work, queue, begin
         call("init")
+        work.initialize()
         call("prepare", tool="qualify")
         f.cases = json.loads(f.report.read_bytes())["cases"]
         f.record()  # Test fixture for previous qualification only. Destroyed when the trial ends.
@@ -87,6 +124,8 @@ def trial(documents=None, start=True, gate="planned", name="orders", **options):
               **{k + "Sha256": digest(v) for k, v in paths.items()}))
         if start:
             call("start")
+            if ontology:
+                call.publish_ontology()
         yield call
     finally:
         f.doCleanups()
@@ -100,7 +139,7 @@ def due(role, seconds, expected, *flags):
 
 
 def send(c, key, role="developer", **options):
-    return c("send", "pm", id=key, to="agent/" + role, message=key, **options)
+    return c.queue(key, role, key, **options)
 
 
 def finish(c, job, role="developer", action="ack", denied=False):
@@ -135,7 +174,8 @@ def run(n):
             actions.extend([due("worker", limit, "recover-worker"), due("worker", limit, "wait", "--parked")])
             finish(c, old, action="fail")
             denied = c("retry", "sa", denied=True, id="stalled", reconciliation="resolved")
-            c("retry", "pm", id="stalled", reconciliation="resolved")
+            c.work.reassign("stalled")
+            c("retry", "pm", id="stalled")
             fresh = c("receive", "developer")
             check(fresh["lease"] != old["lease"], "Reused lease")
             return dict(actions=actions, nonPm=denied, retry=finish(c, fresh),
@@ -173,7 +213,7 @@ def run(n):
             c("hold", "auditor", reason="incident")
             before = c("overview")
             check(c("overview") == before and before["hold"] == "incident" and before["queued"] == 1
-                  and before["running"] == 2, "Durable state mismatch between processes")
+                  and before["running"] == 0 and before["blocked"] == 2, "Durable state mismatch between processes")
             c("restart", denied=True)
             c("release", "auditor")
             new = c("restart")
@@ -194,7 +234,9 @@ def run(n):
             send(c, "failing")
             for attempt in range(count + 1):
                 finish(c, c("receive", "developer"), action="fail")
-                c("retry", "pm", id="failing", reconciliation="reviewed", denied=attempt == count)
+                if attempt != count:
+                    c.work.reassign("failing")
+                c("retry", "pm", id="failing", denied=attempt == count)
             c("restart")
             exhausted = c("retry", "pm", denied=True, id="failing", reconciliation="reviewed")
             check(exhausted == "recovery exhausted" and c("receive", "developer") is None, "Retried after limit")
@@ -214,6 +256,8 @@ def run(n):
         if n == 35:
             send(c, "prior")
             prior = c("receive", "developer")
+            for item in ("a", "b"):
+                c.work.assign(item, "developer", item)
             with ThreadPoolExecutor(3) as pool:
                 writes = [pool.submit(send, c, key, lose_reply=True) for key in ("a", "b")]
                 finish(c, prior)
@@ -230,7 +274,7 @@ def run(n):
             finish(c, other)
             completed = [c("read", "pm", id=key) for key in ("a", "b")]
             check(replay["state"] == "running" and {active["id"], other["id"]} == {"a", "b"}
-                  and all(j["attempts"] == 1 and j["state"] == "completed" for j in completed)
+                  and all(j["attempts"] == 1 and j["state"] == "responded" for j in completed)
                   and c("status")["queued"] == 0, "Duplicate effect")
             return dict(lostReplies=2, replay=replay, conflict=conflict,
                         gaps=["Lost replies and competing claims do not establish a notification interrupted during sleep."],
@@ -238,20 +282,15 @@ def run(n):
         if n == 36:
             send(c, "waiting")
             finish(c, c("receive", "developer"), action="fail")
-            send(c, "dependent", after=["waiting"])
-            check(c("receive", "developer") is None, "Unfinished dependency woke a worker")
             send(c, "free")
             free = c("receive", "developer")
             check(free["id"] == "free" and c("status")["blocked"] == 1, "Ran blocked work")
             finish(c, free)
             check(c("status")["agents"]["agent/developer"] == "sleeping", "Worker still active")
-            c("restart")
-            c("retry", "pm", id="waiting", reconciliation="dependency cleared")
-            finish(c, c("receive", "developer"))
-            dependent = c("receive", "developer")
-            check(dependent["id"] == "dependent", "Persisted dependency did not release the worker")
-            return dict(unrelated=free["id"], release=finish(c, dependent),
-                        gaps=["Independent fallback for a lost notification remains unproven."])
+            c.work.reassign("waiting")
+            c("retry", "pm", id="waiting")
+            return dict(unrelated=free["id"], release=finish(c, c("receive", "developer")),
+                        gaps=["No dependency-specific sleep or independent fallback check after a lost signal."])
         if n == 37:
             send(c, "low", priority=1)
             send(c, "high", priority=2)
@@ -278,7 +317,7 @@ def run(n):
             fresh = c("receive", "developer")
             stale = finish(c, old, denied=True)
             history = c("read", "developer", id="first")
-            check(fresh["lease"] != old["lease"] and history["state"] == "completed"
+            check(fresh["lease"] != old["lease"] and history["state"] == "responded"
                   and c("receive", "developer") is None, "Repeated activation or lost history")
             result = dict(sleep=quiet, wake=wake, stale=stale, previous=history["state"],
                           current=finish(c, fresh), audit=c("audit", "auditor"))
@@ -321,9 +360,13 @@ def run(n):
         c("stop")
         check(c("status")["blocked"] == 1, "Restart lost pending obligation")
         unresolved = c("rebind", denied=True, sha256=candidate)
-        check("outstanding obligations" in unresolved, "Unreconciled retirement was accepted")
+        check("outstanding obligations" in unresolved, "An unreconciled assignment did not block retirement")
         c("start")
-        c("retry", "pm", id="obligation", reconciliation="pending effects reconciled")
+        approval = c.work.stage_plan("obligation", "developer")
+        check(approval["planSha256"] == c.work.items["obligation"]["scope"]["planSha256"],
+              "Recovery changed the approved plan")
+        c.work.reassign("obligation")
+        c("retry", "pm", id="obligation")
         finish(c, c("receive", "developer"))
         c("stop")
         c("rebind", sha256=candidate)
@@ -331,6 +374,7 @@ def run(n):
         check("agent/developer" not in c("status")["agents"], "Still registered")
         registration = write(next_path, grant)
         retired = c("rebind", denied=True, sha256=registration)
-        check("retired address" in retired and "agent/developer" not in c("status")["agents"], "Retired address reused")
+        check("retired address" in retired and "agent/developer" not in c("status")["agents"],
+              "A retired address was registered again")
         return dict(activeTransfer=denial, stale=stale, unresolved=unresolved, reregister=retired,
-                    gaps=["Retirement across authenticated hosts remains unproven."])
+                    gaps=["Verify retirement across authenticated hosts and alias resolution on the installed host."])

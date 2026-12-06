@@ -38,7 +38,8 @@ class Exercises(unittest.TestCase):
                 self.assertFalse(result.stdout)
 
     def test_review_and_gap_are_distinct(self):
-        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 0, "review-required"), ("Q45", 0, "review-required")):
+        for key, code, state in (("Q02", 2, "blocked"), ("Q20", 0, "review-required"), ("Q42", 2, "blocked"),
+                                 ("Q45", 0, "review-required")):
             result = self.invoke("--driver", request=self.request(key))
             self.assertEqual(result.returncode, code, f"{key} {result.stderr or result.stdout}")
             trace = json.loads(result.stdout)
@@ -46,6 +47,9 @@ class Exercises(unittest.TestCase):
             self.assertNotIn("decision", trace)
             if code:
                 self.assertTrue(trace["effects"]["gaps"])
+                if key == "Q42":
+                    self.assertIn("Missing ontology artifact", trace["effects"]["withoutOntology"])
+                    self.assertRegex(trace["effects"]["ontology"]["sha256"], "^[0-9a-f]{64}$")
             else:
                 receipts = trace["effects"]["confirmed"]
                 self.assertEqual([r["revision"] for r in receipts], ["1"] if key == "Q20" else ["1", "2"])
@@ -54,6 +58,48 @@ class Exercises(unittest.TestCase):
                 if key == "Q20":
                     self.assertEqual(trace["effects"]["projection"]["notices"][0]["reason"],
                                      "destination revision changed")
+
+
+    def test_scoped_assignment_handoffs(self):
+        for key in ("Q26", "Q32", "Q47"):
+            with self.subTest(case=key):
+                result = self.invoke("--driver", request=self.request(key))
+                self.assertIn(result.returncode, (0, 2), result.stderr or result.stdout)
+                trace = json.loads(result.stdout)
+                effects = trace["effects"]
+                self.assertEqual(trace["id"], key)
+                if key == "Q26":
+                    intent = effects["assignmentIntent"]
+                    self.assertEqual(intent["owner"], "agent/po")
+                    for field in ("outcomeMismatch", "omittedPreservation", "wrongOwner", "unresolved"):
+                        self.assertTrue(intent[field])
+                    self.assertRegex(intent["replacement"], "^[0-9a-f]{64}$")
+                    plan = effects["planGate"]
+                    for field in ("missingReview", "staleReview", "incomplete", "duplicate", "genericReceipt"):
+                        self.assertTrue(plan[field])
+                    for discipline in ("production", "test", "infrastructure", "generated"):
+                        observed = plan["effects"][discipline]
+                        self.assertTrue(observed["wrongApprover"])
+                        self.assertTrue(observed["staleDispatch"])
+                        self.assertRegex(observed["write"]["sha256"], "^[0-9a-f]{64}$")
+                    for field in ("stale-effect", "expanded-effect"):
+                        self.assertTrue(plan["effects"][field])
+                elif key == "Q32":
+                    self.assertTrue(effects["staleAssignmentRejected"])
+                    self.assertTrue(effects["staleProof"])
+                    self.assertTrue(effects["digestMismatch"])
+                    self.assertTrue(effects["rebound"])
+                    self.assertTrue(effects["supported"])
+                else:
+                    routing = effects["specialistRouting"]
+                    self.assertIn("component differs from architect", routing["mismatchedScope"])
+                    self.assertIn("owner and expected revision required", routing["crossScopeWrite"])
+                    for item, address in (("access-design", "agent/aa/access/orders"),
+                                          ("schema-design", "agent/aa/database/orders-schema")):
+                        receipt = routing["receipts"][item]
+                        self.assertEqual(receipt["actor"], address)
+                        self.assertRegex(receipt["assignment"], "^[0-9a-f]{64}$")
+                        self.assertRegex(receipt["publication"], "^[0-9a-f]{64}$")
 
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:

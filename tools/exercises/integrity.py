@@ -21,15 +21,18 @@ def verify(path, manifest, expected=None):
 def ontology(path, manifest):
     from lifecycle import trial
     name = "docs/business/ontology.md"
-    with trial(documents={"agent/po": [name]}) as call:
+    with trial(gate="ready", ontology=False) as call:
         target = call.suite / name
         target.parent.mkdir(parents=True, exist_ok=True)
         intake = call("init", "ceo")["intake"]
         check(intake == ["ontology", "requirements"], "Duplicate PO intake")
-        proposal = dict(path=name, expected=None, content="Term revision two")
+        content = (gov / "templates/project-delivery" / name).read_text(encoding="utf-8")
+        content = content.replace("version: 1.0.0", "version: 1.0.1").replace("Revision: 1", "Revision: 2", 1)
+        proposal = dict(path=name, expected=None, content=content)
         denied = call("propose", "sa", denied=True, id="proposal", **proposal)
         check(not target.exists(), "SA changed the ontology")
-        call("propose", "po", id="approved", **proposal)
+        owned = call.begin("fixture-ontology", "po", markdown={name: ["create"]})
+        call("propose", "po", id="approved", **proposal, job=owned["id"], lease=owned["lease"])
         receipt = call("publish", "scribe", id="approved")
         check(sha256(target.read_bytes()).hexdigest() == receipt["sha256"], "Wrong Scribe revision")
         unaffected = verify(path, manifest)
@@ -43,9 +46,12 @@ def ontology(path, manifest):
 
 
 def run(n):
-    if n in (2, 3, 4, 6, 7, 8, 9, 11):
-        from host_controls import source, verification
-        return (source if n in (2, 3, 4, 11) else verification)(n)
+    from host_controls import source, verification
+
+    if n in (2, 3, 4, 11):
+        return source(n)
+    if n in (6, 7, 8, 9):
+        return verification(n)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         path = root / "manifest.json"
@@ -65,11 +71,13 @@ def run(n):
                 result["stale"] = verify(path, manifest, "stale evidence")
                 result["gaps"].append("CEO-only and dual mandates are outside the manifest validator.")
             return result
+        check(n == 10, "Unknown integrity case")
         return release(root)
 
 
 def release(root):
     from journal import Journal
+
     journal = Journal(root)
     artifact = root / "release.bin"
     artifact.write_bytes(b"original")

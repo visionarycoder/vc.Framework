@@ -5,7 +5,7 @@ tags: [framework, distribution]
 
 # Build vc.Framework from pinned sources
 
-Use a clean Framework checkout at the revision in the suite workflow. CI builds from source and tests the source CLI on Windows and Linux. It does not create or publish tool packages. Previous releases remain available for suites pinned to those revisions.
+Use a clean Framework checkout at the revision recorded by the suite. CI verifies the pinned source build and tests the Framework CLI on Windows and Linux. The [CLI project](../src/Vc/Vc.csproj) declares the package version. See [GitHub Releases](https://github.com/visionarycoder/vc.Framework/releases) for published Framework packages.
 
 Install the [smoke test prerequisites](smoke-testing.md). From the Framework root, in PowerShell 7, populate an empty `upstream` directory and verify the combination.
 
@@ -19,11 +19,23 @@ foreach ($item in $repos.PSObject.Properties) {
     git -C $path checkout --detach $item.Value.revision
 }
 python tools/smoke.py --checkouts upstream
+python tests/test_exercises.py
 python tests/test_framework.py
 python tools/framework.py doctor --json
 ~~~
 
-The smoke command builds Ifx directly and supplies its assembly to the delivery adapter. Normal .NET restore still downloads third-party dependencies. No private Ifx feed or tool installation is required. Reuse an existing clean checkout only after verifying its revision.
+The smoke command builds the pinned Ifx and Governance sources and supplies their assemblies to the Agentic delivery adapter. Normal .NET restore downloads third-party dependencies. Reuse an existing clean checkout only after verifying its revision.
+
+## Governance Validator for developers
+
+Governance 2.18.4 packages the `vc-governance-validator` command as the `vc.Governance.Validator` .NET tool. Obtain the `governance-validator-tool` artifact from the successful CI run for the adopted Governance commit. Extract its package to a local feed. Create a tool manifest with `dotnet new tool-manifest` if the consuming repository needs one.
+
+~~~powershell
+dotnet tool install vc.Governance.Validator --version 2.18.4 --add-source 'C:\Packages'
+dotnet tool run vc-governance-validator -- --help
+~~~
+
+The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/f0b9f74b7c8f3e8f7a2c5f03c341c0017aad3583/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
 
 ## Protected deployment
 
