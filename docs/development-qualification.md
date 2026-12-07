@@ -31,6 +31,8 @@ Q42 exercises discovery at readiness, rejects design dispatch without a current 
 
 Q26 opens an increment after an approved Surface Area review, challenges incomplete and duplicate plans, and exercises scoped writes against current approval and source revisions. It covers the production, test, infrastructure, and generated-file cases and verifies that denied effects preserve the checkout. Q49 checks the allowed Client-to-Manager boundary against the pinned Ifx source. Q53 checks that missing or changed artifact bytes prevent reconstruction.
 
+Q27 runs the packaged duplicate analyzer from an independent checkout of each frozen candidate. It records separate IFX AA dispositions for independently changing business rules and a shared implementation. It rejects prior evidence after the candidate changes and requires the current SA decision and tracked debt disposition before acceptance.
+
 The source exercises make scoped edits, run independent tests in a separate copy of the frozen checkout, and drive the journal through review and acceptance. They also exercise open debt and its CEO deferral route, retirement with outstanding work, a second runtime home in the same authority registry, and exact contract publication prerequisites.
 
 The baseline identifies the run, source revision and build hashes. Each case file contains the measured effects or error. Check its SHA-256 against `summary.json`. Store the complete directory under independent custody. Do not commit private traces.
