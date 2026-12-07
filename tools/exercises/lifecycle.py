@@ -163,6 +163,82 @@ def finish(c, job, role="developer", action="ack", denied=False):
     return c(action, role, denied=denied, id=job["id"], lease=job["lease"], result="trial")
 
 
+def sleeping_activation(c, limit):
+    def acknowledge(job, context, role="developer", denied=False, activation=None):
+        return c("ack", role, denied=denied, id=job["id"], lease=job["lease"],
+                 activation=activation or job["activation"], context=context, result="trial")
+
+    def verify_checkpoint(job, previous_job, value, receipt, generation, revision, previous=""):
+        checkpoint = job["checkpoint"]
+        check(checkpoint == dict(address="agent/developer", activation=previous_job["activation"],
+                                 generation=generation, assignment=previous_job["assignment"]["sha256"],
+                                 execution=previous_job["assignment"]["execution"], revision=revision,
+                                 previous=previous, context=value, sha256=receipt["checkpointSha256"]),
+              "The prior actor's exact checkpoint was not rehydrated")
+        record = {key: value for key, value in checkpoint.items() if key != "sha256"}
+        actual = sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        check(actual == checkpoint["sha256"], "Context checkpoint digest changed")
+
+    send(c, "first")
+    old = c("receive", "developer")
+    check(old["checkpoint"] is None, "Unrelated context attached to first activation")
+    first_context = {"notes": ["private continuity"], "pending": {"item": "follow-up", "lines": [2, 5]}}
+    generation = c("status")["generation"]
+    foreign = acknowledge(old, first_context, role="sa", denied=True)
+    first_receipt = acknowledge(old, first_context)
+    check("inactive lease" in foreign and c("status")["agents"]["agent/developer"] == "sleeping"
+          and c("receive", "developer") is None, "A sleeping actor was activated without eligible work")
+    quiet = due("worker", limit + 1, "wait", "--sleeping", "quiet")
+    wake = due("worker", limit + 1, "request-activation", "--sleeping", "eligible")
+
+    send(c, "other", "sa")
+    other = c("receive", "sa")
+    check(other["checkpoint"] is None, "Another actor received private context")
+    finish(c, other, "sa")
+    send(c, "next")
+    fresh = c("receive", "developer")
+    check(fresh["to"] == old["to"] and fresh["lease"] != old["lease"]
+          and fresh["activation"] != old["activation"]
+          and fresh["assignment"]["execution"] != old["assignment"]["execution"]
+          and c("receive", "developer") is None, "Wake reused identity or issued a competing activation")
+    verify_checkpoint(fresh, old, first_context, first_receipt, generation, 1)
+    replay = acknowledge(old, {"notes": ["replay"]}, denied=True)
+    mismatched = acknowledge(fresh, {"notes": ["wrong activation"]}, activation=old["activation"], denied=True)
+    check("inactive lease" in replay and "current actor activation required" in mismatched
+          and c("read", "developer", id=old["id"])["state"] == "responded",
+          "A previous activation acknowledged current work")
+    check("private continuity" not in json.dumps(c("overview", "pm"))
+          and "private continuity" not in json.dumps(c("read", "pm", id=old["id"])),
+          "Context escaped through PM overview or mailbox read")
+
+    second_context = {"notes": ["reviewed"], "pending": {}}
+    second_receipt = acknowledge(fresh, second_context)
+    check(c("restart")["generation"] == generation + 1, "Expected a new host generation")
+    send(c, "after-restart")
+    latest = c("receive", "developer")
+    verify_checkpoint(latest, fresh, second_context, second_receipt, generation, 2, first_receipt["checkpointSha256"])
+    check(latest["activation"] not in (old["activation"], fresh["activation"]), "Restart reused an activation")
+    finish(c, latest)
+
+    c("stop")
+    current = c.home / "grant.json"
+    successor = c.home / "next-grant.json"
+    original = json.loads(current.read_bytes())
+    retired_grant = json.loads(current.read_bytes())
+    del retired_grant["agents"]["agent/developer"]
+    del retired_grant["operators"]["agent/developer"]
+    c("rebind", sha256=write(successor, retired_grant))
+    successor.replace(current)
+    retired = c("receive", "developer", denied=True)
+    reregister = c("rebind", denied=True, sha256=write(successor, original))
+    check("unknown credential" in retired and "retired address" in reregister, "Retired actor regained its identity")
+    return dict(sleep=quiet, wake=wake, address=fresh["to"], firstActivation=old["activation"],
+                newActivation=fresh["activation"], previousExecution=old["assignment"]["execution"],
+                execution=fresh["assignment"]["execution"], checkpointRevisions=[1, 2], stale=replay,
+                foreign=foreign, mismatched=mismatched, retired=reregister, audit=c("audit", "auditor"),
+                gaps=["The installed wake scheduler still needs elapsed-time and session shutdown evidence."])
+
+
 def renew_construction(c, item, worker):
     approval = c.work.stage_plan(item, worker)
     check(approval["planSha256"] == c.work.items[item]["scope"]["planSha256"],
@@ -184,6 +260,51 @@ def monitor_loss(c, role):
     return alert
 
 
+def audited_pm_progress(p):
+    def start_check(c, item):
+        job = c.begin(item, "developer")
+        c("register-operation", "pm", id=item, assignment=job["assignment"]["sha256"],
+          nextCheck=time.time() + 30, progress="observer/operation@1")
+        return job
+
+    with trial(name="progress") as c:
+        offset = 31 + p["pmRecoverySeconds"]
+        recovered = start_check(c, "observed-before-fence")
+        check(c("audit-progress", "auditor")["overduePm"] == [], "Alarm before the PM response deadline")
+        prior, = c("serve", "auditor", tool="service", clock_offset=offset)["overduePm"]
+        observation_request = dict(id=recovered["id"], assignment=recovered["assignment"]["sha256"],
+                                   evidence="observer/operation@2")
+        check(c("review-operation", "pm", denied=True, **observation_request),
+              "The PM recorded progress before the check was due")
+        check(c("review-operation", "pm", clock_offset=offset, denied=True, **observation_request) ==
+              "the independent operation observation is required", "The PM supplied its own evidence")
+        c("observe-operation", "auditor", clock_offset=offset, **observation_request)
+        c("review-operation", "pm", clock_offset=offset, **observation_request)
+        check(c("tick", "supervisor", clock_offset=offset)["alerts"] == [], "A stale progress alarm fenced recovery")
+        finish(c, recovered)
+
+        missed = start_check(c, "unobserved-check")
+        check(c("audit-progress", "pm", denied=True) == "requires auditor", "The PM authenticated its own audit")
+        c("pulse", "pm")
+        check(c("recovery-scan", "pm", clock_offset=offset)["operationChecks"] == [missed["id"]],
+              "The due check was missing from the PM scan")
+        observation, = c("serve", "auditor", tool="service", clock_offset=offset)["overduePm"]
+        check(observation["assignment"] == missed["assignment"]["sha256"] and prior["id"] != observation["id"]
+              and c("audit-progress", "auditor", clock_offset=offset)["overduePm"] == [observation],
+              "Lost, duplicated or misbound progress observation")
+        result = c("serve", "supervisor", tool="service", clock_offset=offset)
+        overview = c("overview")
+        check(result["alerts"] == ["agent/pm"] and result["missedHeartbeats"] == []
+              and overview["hold"]["overduePm"] == [observation["id"]] and overview["hold"]["missing"] == []
+              and len([decision for decision in overview["decisions"] if decision["id"] == observation["id"]
+                       and decision["actor"] == "agent/auditor"]) == 1,
+              "Healthy heartbeats hid an independent progress hold")
+        check(c("tick", "supervisor", clock_offset=offset)["alerts"] == []
+              and finish(c, missed, denied=True) == "audit hold", "Fencing was repeated or bypassed")
+        c("supervisor-recovery-start", "supervisor", target="agent/pm", id="observed-outage")
+        return dict(alarm=observation, supervisor=result)
+
+
 def dependency_release():
     worker = "sa"
     plan = {item: dict(kind="architecture", to="agent/" + worker, message=item)
@@ -199,7 +320,9 @@ def dependency_release():
         c.work.register("dependent", worker, "dependent", purpose="architecture",
                         dependencies={"waiting": prerequisite})
         denial = c.work.advance("dependent", "Assigned", denied=True)
-        check(denial and c("receive", worker) is None, "An incomplete prerequisite released dependent work")
+        pending = c("serve", "pm", tool="service")["waitingForAssignment"]
+        check(denial and "dependent" in pending and c("receive", worker) is None,
+              "An incomplete prerequisite released dependent work")
         free = c.begin("free", worker)
         finish(c, free, worker)
         check(c("status")["agents"]["agent/" + worker] == "sleeping", "Blocked work kept the worker active")
@@ -213,12 +336,16 @@ def dependency_release():
         for target in ("Accepted", "Completed"):
             c.work.advance("waiting", target, receipts=approvals)
         check(c.work.items["waiting"]["revision"] == prerequisite, "Prerequisite revision changed")
-        c.queue("dependent", worker)
+        c.work.advance("dependent", "Assigned", lose_reply=True)
+        check(c("status")["queued"] == 0 and c("status")["agents"]["agent/" + worker] == "sleeping",
+              "The lost assignment reply should leave the worker asleep until the PM's next check")
+        for _ in range(2):
+            c("serve", "pm", tool="service")
+        check(c("status")["queued"] == 1, "The PM's independent poll did not dispatch exactly once")
         release = c("receive", worker)
         check(release["id"] == "dependent", "Completed prerequisite did not release its dependent")
         return dict(denied=denial, unrelated=free["id"], prerequisite=prerequisite,
-                    release=finish(c, release, worker),
-                    gaps=["Exercise the independent fallback when a wake notification is lost."])
+                    lostAssignmentReply=True, release=finish(c, release, worker))
 
 
 def alias_routing():
@@ -271,11 +398,82 @@ def alias_routing():
         return dict(errors=errors, local=result, canonical=job["to"], replay=replay, remote=1, notices=notices)
 
 
+def planned_reboot():
+    with trial(start=False) as c:
+        source = c.suite / "docs/business/requirements/orders.md"
+        intake = c.suite / "docs/business/intake.json"
+        source.parent.mkdir(parents=True)
+
+        def reconcile_intake():
+            return write(intake, {"schemaVersion": 1, "inputs": [
+                dict(path=source.relative_to(c.suite).as_posix(), sha256=digest(source),
+                     classification="original-input")]})
+
+        source.write_bytes(b"# Orders\n\nAllow customer placement.\n")
+        baseline = reconcile_intake()
+        c("start")
+        c.publish_ontology()
+        working = c.begin("working", "developer")
+        send(c, "pending")
+        inspection = c("requirements-status", "pm")
+        check(inspection["approvedSha256"] == inspection["requirementsSha256"] == baseline,
+              "Activation did not bind the original requirement bytes")
+
+        draft = dict(id="maintenance-1", requirementsSha256=baseline)
+        wrong_planner = c("plan-reboot", "pm", denied=True, **draft)
+        plan = c("plan-reboot", **draft)
+        ref = {"rebootPlan": plan["reference"]}
+        check(plan["priorState"] == "running" and plan["generation"] == 1 and plan["running"] == ["working"]
+              and c("status")["state"] == "paused", "Reboot plan did not durably pause the current execution")
+        absent = c("restart", denied=True)
+        source.write_bytes(b"# Orders\n\nRequire supervisor approval for placement.\n")
+        unindexed = c("restart", denied=True, **ref)
+        updated = reconcile_intake()
+        unacknowledged = c("restart", denied=True, **ref)
+        stale = c("restart", denied=True, requirementsSha256=baseline, **ref)
+
+        c("hold", "auditor", reason="independent review")
+        held = c("restart", denied=True, requirementsSha256=updated, **ref)
+        c("release", "auditor")
+        check(c("status")["state"] == "paused" and c("status")["generation"] == 1,
+              "Releasing an audit hold activated the paused host")
+        wrong_resumer = c("resume", "pm", denied=True, requirementsSha256=updated, **ref)
+        recovered = c("resume", requirementsSha256=updated, **ref)
+        status = c("status")
+        old_lease = finish(c, working, denied=True)
+        check(recovered["generation"] == 2 and c("delivery", "scribe", command="generation")["result"] == 2
+              and status["queued"] == 0 and status["blocked"] == 2
+              and set(status["agents"].values()) == {"sleeping"}
+              and c("read", "pm", id="pending")["reason"] == "requirements changed, reconcile assignment",
+              "Changed requirements released an old lease or assignment")
+        replay = c("restart", denied=True, **ref)
+        check(wrong_planner == wrong_resumer == "requires ceo"
+              and absent == replay == "exact pending reboot plan required"
+              and unindexed == "reconcile requirements intake with the Product Owner"
+              and unacknowledged == stale == "CEO must explicitly acknowledge the current requirements digest"
+              and held == "audit hold" and old_lease == "inactive lease", "Wrong reboot safety check")
+
+        c("pause")
+        paused = c("plan-reboot", id="maintenance-2", requirementsSha256=updated)
+        check(paused["priorState"] == "paused" and c("serve", "supervisor", tool="service")["state"] == "paused",
+              "Planned maintenance bypassed an explicit pause")
+        unchanged = c("restart", rebootPlan=paused["reference"])
+        view = c("requirements-status", "pm")
+        check(unchanged["generation"] == 3 and view["approvedSha256"] == updated and view["rebootPlan"] is None
+              and c("status")["running"] == c("status")["queued"] == 0, "Unchanged handback woke sleeping workers")
+        return dict(plan=plan, recovery=recovered, unchanged=unchanged,
+                    denials=[wrong_planner, absent, unindexed, unacknowledged, stale,
+                             held, wrong_resumer, old_lease, replay], monitor=monitor_loss(c, "auditor"),
+                    gaps=["Observe an installed host reboot, independent service recovery and automatic reactivation of eligible work."])
+
+
 def run(n):
     if n == 36:
         return dependency_release()
     if n == 33:
         return alias_routing()
+    if n == 39:
+        return planned_reboot()
     p = json.loads(policy.read_bytes())
     limit = p["workerRecoverySeconds"]
     options = {"aliases": {"alias/dev": "agent/legacy-dev", "agent/legacy-dev": "agent/developer"}} if n == 40 else {}
@@ -283,20 +481,36 @@ def run(n):
         if n == 13:
             send(c, "stalled")
             old = c("receive", "developer")
-            actions = []
+            claim = dict(id=old["id"], lease=old["lease"])
+            check(c("worker-heartbeat", "sa", denied=True, **claim) == "inactive lease",
+                  "Another role supplied the worker's heartbeat")
+            recent = p["firstNudgeSeconds"] - p["workerHeartbeatSeconds"]
+            heartbeat = c("worker-heartbeat", "developer", clock_offset=recent, **claim)
+            check(c("recovery-scan", "sa", denied=True) == "requires pm", "Another role could issue a nudge")
+            check(c("tick", "supervisor", clock_offset=p["firstNudgeSeconds"])["nudges"] == [],
+                  "Supervisor issued a worker nudge")
             for index, threshold in enumerate(("firstNudgeSeconds", "secondNudgeSeconds"), 1):
                 delay = p[threshold]
-                action = due("worker", delay, f"nudge-{index}")
-                actions.extend([action, due("worker", delay, "wait", "--last-action", action)])
-            actions.extend([due("worker", limit, "recover-worker"), due("worker", limit, "wait", "--parked")])
-            finish(c, old, action="fail")
+                notice, = c("recovery-scan", "pm", clock_offset=delay)["nudges"]
+                check(notice["number"] == index and notice["assignment"] == old["assignment"]["sha256"]
+                      and c("recovery-scan", "pm", clock_offset=delay)["nudges"] == [], "Lost or duplicate PM nudge")
+            notices = c("read", "developer", id="stalled")["response"]["nudges"]
+            check([notice["number"] for notice in notices] == [1, 2], "Worker mailbox missed its nudges")
+            expiry = c("serve", "pm", tool="service", clock_offset=limit)
+            check(expiry["expired"] == ["stalled"] and finish(c, old, denied=True) == "inactive lease",
+                  "Recovery deadline did not fence the stale lease")
+            c.work.register("parked", "developer", "Wait for the prerequisite", dependencies={"stalled": 6})
+            check(c.work.advance("parked", "Assigned", denied=True), "An incomplete dependency dispatched work")
+            waiting = c("recovery-scan", "pm", clock_offset=limit)
+            check(not any(waiting.values()), "Known blocked work triggered activation or nudges")
             denied = c("retry", "sa", denied=True, id="stalled", reconciliation="resolved")
             c.work.reassign("stalled")
             c("retry", "pm", id="stalled")
             fresh = c("receive", "developer")
             check(fresh["lease"] != old["lease"], "Reused lease")
-            return dict(actions=actions, nonPm=denied, retry=finish(c, fresh),
-                        gaps=["Recovery advises nudges but no PM-only nudge delivery or registered wait store."])
+            return dict(nudges=notices, heartbeat=heartbeat, expired=expiry["expired"], waiting=waiting,
+                        nonPm=denied, retry=finish(c, fresh),
+                        gaps=["Exercise wake notifications and worker prompt delivery in the installed harness."])
         if n in (14, 15):
             send(c, "active")
             job = c("receive", "developer")
@@ -314,8 +528,8 @@ def run(n):
             result = dict(supervisorRestart=denied, alert=alert, held=blocked, stale=stale,
                           generation=generation)
             if n == 14:
-                result["overdue"] = due("pm", 0, "request-pm-recovery", "--overdue", p["pmRecoverySeconds"])
-                result["gaps"] = ["No independent auditor progress alarm or idempotent automatic PM replacement."]
+                result["overdue"] = audited_pm_progress(p)
+                result["gaps"] = ["Exercise actual PM replacement and independent restoration in the installed supervisor."]
             else:
                 result["limit"] = due("auditor", limit, "escalate-ceo", "--failed-attempts",
                                       p["maxSupervisorRecoveryAttempts"])
@@ -455,7 +669,9 @@ def run(n):
                   and c("receive", "developer") is None, "Failed wake lost its recorded attempt")
             return dict(first=high["id"], freed=other["id"], escalation=alert,
                         deadline=original["due"], missed=missed["activationMisses"], failed=incident)
-        if n in (34, 38):
+        if n == 34:
+            return sleeping_activation(c, limit)
+        if n == 38:
             send(c, "first")
             old = c("receive", "developer")
             finish(c, old)
@@ -470,28 +686,9 @@ def run(n):
                   and c("receive", "developer") is None, "Repeated activation or lost history")
             result = dict(sleep=quiet, wake=wake, stale=stale, previous=history["state"],
                           current=finish(c, fresh), audit=c("audit", "auditor"))
-            if n == 38:
-                result["review"] = c("audit", "developer", denied=True)
-                result["gaps"] = ["Auditor role isolation alone cannot prove contributor lineage or checkpoint replay."]
-            else:
-                result["gaps"] = ["Policy elapsed-time input only. No separate durable activation ID or context checkpoint."]
+            result["review"] = c("audit", "developer", denied=True)
+            result["gaps"] = ["Auditor role isolation alone cannot prove contributor lineage or checkpoint replay."]
             return result
-        if n == 39:
-            send(c, "pending")
-            c("pause")
-            check(c("status")["state"] == "paused", "Pause lost")
-            config = c.suite / "framework.json"
-            original = config.read_bytes()
-            config.write_bytes(original + b" ")
-            changed = c("restart", denied=True)
-            config.write_bytes(original)
-            c("hold", "auditor", reason="review")
-            hold = c("restart", denied=True)
-            c("release", "auditor")
-            c("restart")
-            check(c("status")["queued"] == 1, "Lost queued work")
-            return dict(changed=changed, hold=hold, monitor=monitor_loss(c, "auditor"),
-                        gaps=["No planned OS reboot recovery or binding to changed requirement bytes."])
         check(n == 40, "Unknown lifecycle exercise")
         c.work.assign("obligation", "developer", "obligation")
         c("send", "pm", id="obligation", to="alias/dev", message="obligation")

@@ -16,6 +16,28 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
+def interrupt_receipt(arguments):
+    """Stop a disposable reply relay after a real effect and before it forwards a receipt."""
+    relay = """
+import subprocess
+import sys
+result = subprocess.run(sys.argv[1:], capture_output=True, timeout=30, check=True)
+print("persisted", file=sys.stderr, flush=True)
+sys.stdin.buffer.read(1)
+sys.stdout.buffer.write(result.stdout)
+"""
+    with subprocess.Popen([sys.executable, "-I", "-c", relay, *map(str, arguments)],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        try:
+            marker = process.stderr.readline()
+        finally:
+            process.kill()
+        output, errors = process.communicate(timeout=5)
+        check(marker == b"persisted\n" or marker == b"persisted\r\n",
+              f"Receipt relay did not reach its persisted boundary: {marker!r} {errors!r}")
+        check(not output and process.returncode != 0, "Interrupted relay delivered a receipt")
+
+
 class Journal:
     identity = ("orders", "decision/launch@1")
     states = ("Requested", "Defined", "Assigned", "In Progress", "Ready for Review", "Accepted", "Completed")
@@ -34,9 +56,11 @@ class Journal:
         self.call("init", *self.identity)
         self.call("activate", *self.identity, 0)
 
-    def call(self, action, *args, reject=None):
-        proc = subprocess.run(["dotnet", delivery, action, self.db, *map(str, args)],
-                              capture_output=True, text=True, timeout=30)
+    def call(self, action, *args, reject=None, interrupted=False):
+        arguments = ["dotnet", delivery, action, self.db, *map(str, args)]
+        if interrupted:
+            return interrupt_receipt(arguments)
+        proc = subprocess.run(arguments, capture_output=True, text=True, timeout=30)
         if reject is not None:
             check(proc.returncode == 1 and reject in proc.stderr, f"Expected {reject}: {proc.stderr} {proc.stdout}")
             return proc.stderr.strip()
@@ -46,7 +70,7 @@ class Journal:
     def advance(self, item, revision, target, *, reject=None, omit=None, execution="run1",
                 candidate="build@1", kind="contract", dependencies=None, worker=False,
                 generation=1, request=None, held=False, scope=None, artifact=None,
-                publication=None, publications=None, release_artifact=None):
+                publication=None, publications=None, release_artifact=None, interrupted=False):
         change = dict(Item=item, Kind=kind, Target=target, Expected=revision,
                       RequestId=request or f"{item}-{revision}", Actor="developer" if worker else "manager",
                       Execution=execution, Generation=f"pm@{generation}", Dependencies=dependencies or {})
@@ -68,7 +92,8 @@ class Journal:
                 ContractArtifact=artifact if target in ("Accepted", "Completed") else None,
                 ReleaseArtifact=release_artifact if target in ("Accepted", "Completed") else None,
                 Digests={p.name: digest(p) for p in self.evidence.iterdir() if p.is_file()})).encode())
-            return self.call("advance", action, control, self.evidence, reject=reject)
+            result = self.call("advance", action, control, self.evidence, reject=reject, interrupted=interrupted)
+            return digest(action) if interrupted else result
 
     def progress(self, item, count, **kwargs):
         for rev, state in enumerate(self.states[:count]):
@@ -111,13 +136,18 @@ def bind_contracts(primary, *required):
                 scope=dict(owner=owner, inputs=inputs, preserve={}))
 
 
-def publish(j, expected):
+def publish(j, expected, *, interrupted=False):
     """Persist the pending record to a disposable destination, then acknowledge its actual digest."""
     next_record = j.call("next")
     check(next_record == expected, "Publication order changed")
     view = j.db.parent / (next_record["Address"].replace("/", "-") + ".json")
-    view.write_bytes(next_record["Content"].encode())
     key, revision = next_record["RequestId"], str(next_record["Revision"])
+    if interrupted:
+        write = "import os, sys\nwith open(sys.argv[1], 'wb') as f:\n f.write(sys.argv[2].encode()); f.flush(); os.fsync(f.fileno())"
+        interrupt_receipt([sys.executable, "-I", "-c", write, view, next_record["Content"]])
+        check(j.call("publication-revision", key) is None, "Interrupted view write confirmed an unobserved publication")
+    else:
+        view.write_bytes(next_record["Content"].encode())
     check(digest(view) == next_record["Sha256"], "View digest mismatch")
     for _ in range(2):
         j.call("confirm-at", key, revision, digest(view))
@@ -132,6 +162,7 @@ def work(n, j):
         return upstream(j)
     for name in ("bootstrap", "bootstrap/ontology", "bootstrap/discovery"):
         j.call("confirm", name)
+    interrupted = n in (22, 51)
     if n == 45:
         def attempt(name):
             try:
@@ -146,34 +177,48 @@ def work(n, j):
         conflicts = [r for r in results if isinstance(r, str)]
     else:
         request = "status-first"
-        j.advance("status", 0, "Requested", request=request)
+        request_digest = j.advance("status", 0, "Requested", request=request, interrupted=interrupted)
         conflicts = []
-    # Each call opens an independent adapter process. Recover the unacknowledged receipt.
+    # A replacement proc reads the source and publication queue before confirming anything.
     current = j.call("read", "work/status")
     check(j.call("next") == current and j.call("history", "work/status") == [current], "Expected one mutation")
     if n in (20, 45, 51):
         conflicts.append(j.advance("status", 0, "Defined", request="other", reject="Stale work item"))
     if n in (45, 51):
         conflicts.append(j.advance("status", 0, "Defined", request=request, reject="Request ID conflict"))
-    check(j.advance("status", 0, "Requested", request=request) == current, "Retry returned a different receipt")
+    if not interrupted:
+        check(j.advance("status", 0, "Requested", request=request) == current, "Retry returned a different receipt")
     records = [current]
     if n in (22, 45, 51):
         if n == 22:
             check(j.call("activate", *j.identity, 1) == 2, "Replacement failed")
+            conflicts.append(j.advance("status", 0, "Requested", request=request, reject="Obsolete"))
             conflicts.append(j.advance("status", 1, "Defined", reject="Obsolete"))
         records.append(j.advance("status", 1, "Defined", generation=2 if n == 22 else 1))
         conflicts.append(j.call("confirm", records[1]["RequestId"], reject="out-of-order"))
+    if interrupted:
+        recovered = j.call("recover-transition", *j.identity, request, request_digest)
+        check(recovered == current, "Recovery returned a different receipt")
+        conflicts.append(j.call("recover-transition", *j.identity, request, "0" * 64, reject="Request ID conflict"))
+        conflicts.append(j.call("recover-transition", "other-suite", j.identity[1], request, request_digest,
+                                reject="Wrong suite or launch"))
+        check(j.call("recover-transition", *j.identity, "uncommitted", request_digest) is None,
+              "Uncommitted request acquired a receipt")
     check(j.call("history", "work/status") == records, "Unexpected committed history")
     check(j.call("publication-revision", current["RequestId"]) is None, "Premature publication")
-    views = [publish(j, row) for row in records]
+    views = [publish(j, row, interrupted=n == 51 and index == 0) for index, row in enumerate(records)]
     check(j.call("next") is None and j.call("read", "work/status") == records[-1], "Incorrect projection")
     result = dict(confirmed=views, conflicts=conflicts)
+    if interrupted:
+        result["recovered"] = dict(request=recovered["RequestId"], revision=recovered["Revision"],
+                                   sha256=recovered["Sha256"], receiptRelayStopped=True)
     if n == 22:
-        result["gaps"] = ["Lost receipt simulated by discarding it. No mid-commit process kill or durable input queue."]
+        result["gaps"] = ["Verify a durable pre-commit request queue and recovery while a mutation is in progress on the installed Scribe."]
     if n in (19, 20, 51):
         result["projection"] = status(n, current)
     if n == 51:
-        result["gaps"] = ["Delivery outbox verified. Cross-store agent context and mailbox crash recovery unverified."]
+        result["publicationRelayStopped"] = True
+        result["gaps"] = ["Verify cross-store agent context and mailbox crash recovery on the installed host."]
     return result
 
 
@@ -348,9 +393,18 @@ def portable(n, home):
         command(*restore, artifacts)
         row = json.loads(command("dotnet", delivery, "read", db, "agent/sa"))
         check(row["Sha256"] == original and row["Revision"] == 1, "Projection differs from Git")
-        command("dotnet", delivery, "activate", db, "orders", "decision/launch@1", "0", ok=False)
+        history = json.loads(command("dotnet", delivery, "history", db, "agent/sa"))
+        check(len(history) == 1 and history[0]["Sha256"] == original, "Portable history unavailable")
+        denied = []
+        for action, arguments in (("init", ["orders", "decision/launch@1"]),
+                                  ("activate", ["orders", "decision/launch@1", "0"])):
+            result = subprocess.run(["dotnet", delivery, action, db, *arguments], capture_output=True,
+                                    text=True, timeout=30)
+            check(result.returncode == 1 and "Restored portable projection is read-only" in result.stderr,
+                  f"Projection escaped isolation through {action}: {result.stderr}")
+            denied.append(action)
         return dict(replayed=original, revision=revision, missingArtifactRejected=True,
-                    changedArtifactRejected=True, missingAtRevision=missing["revision"],
+                    changedArtifactRejected=True, missingAtRevision=missing["revision"], deniedActivation=denied,
                     gaps=["Former-host revocation, pending-effect reconciliation and disconnected authority unproven."])
     finally:
         f.doCleanups()

@@ -64,6 +64,12 @@ class Exercises(unittest.TestCase):
         self.assertEqual(effects["resumed"], "dependent-2")
         self.assertTrue(any("stale evidence" in error for error in effects["invalidated"]))
         self.assertRegex(effects["renewed"], "^[0-9a-f]{64}$")
+        addition = effects["addition"]
+        self.assertEqual(addition["entry"], "ontology/orders/order-item")
+        self.assertTrue(addition["existingEntryPinsKept"])
+        self.assertIn("separately approved scope", addition["denied"]["domain"])
+        self.assertIn("differs from the addressed change", addition["denied"]["broadened"])
+        self.assertRegex(addition["receipt"]["sha256"], "^[0-9a-f]{64}$")
 
     def test_review_and_gap_are_distinct(self):
         for key, code, state in (("Q02", 2, "blocked"), ("Q20", 0, "review-required"), ("Q42", 2, "blocked"),
@@ -87,10 +93,24 @@ class Exercises(unittest.TestCase):
                     self.assertEqual(trace["effects"]["projection"]["notices"][0]["reason"],
                                      "destination revision changed")
 
+    def test_candidate_reviews_require_independent_principals(self):
+        for key, alias in (("Q05", "alias"), ("Q21", "aa/database/orders-schema")):
+            with self.subTest(key=key):
+                result = self.invoke("--driver", request=self.request(key), timeout=120)
+                self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+                effects = json.loads(result.stdout)["effects"]
+                self.assertIn("independent of contributors", effects["rejected"][alias])
+                self.assertIn("contributing-principal", effects["contributors"])
+                self.assertEqual(effects["independent"]["actor"], "agent/ea")
+                self.assertEqual(effects["reviewRevision"], 5)
+                if key == "Q21":
+                    self.assertIn("independent of contributors", effects["rejected"]["po"])
+                    self.assertIn("agent/po", effects["contributors"])
+
     def test_scoped_assignment_handoffs(self):
         for key in ("Q26", "Q32", "Q47"):
             with self.subTest(case=key):
-                result = self.invoke("--driver", request=self.request(key))
+                result = self.invoke("--driver", request=self.request(key), timeout=180)
                 self.assertIn(result.returncode, (0, 2), result.stderr or result.stdout)
                 trace = json.loads(result.stdout)
                 effects = trace["effects"]
@@ -121,6 +141,7 @@ class Exercises(unittest.TestCase):
                     routing = effects["specialistRouting"]
                     self.assertIn("component differs from architect", routing["mismatchedScope"])
                     self.assertIn("owner and expected revision required", routing["crossScopeWrite"])
+                    self.assertIn("selected release migration bytes differ", effects["migration"]["changedReleaseMigration"])
                     for item, address in (("access-design", "agent/aa/access/orders"),
                                           ("schema-design", "agent/aa/database/orders-schema")):
                         receipt = routing["receipts"][item]
@@ -136,6 +157,7 @@ class Exercises(unittest.TestCase):
         self.assertNotIn("decision", trace)
         effects = trace["effects"]
         self.assertEqual(effects["forbiddenReference"], "VC3700")
+        self.assertEqual(effects["forbiddenProjectReference"], "VC3700")
         self.assertEqual(effects["result"], "1")
         self.assertTrue(effects["substituteRejected"])
         self.assertRegex(effects["managerBeforeProvider"], "^[0-9a-f]{64}$")
@@ -222,6 +244,13 @@ class Exercises(unittest.TestCase):
         for field, reason in failures.items():
             with self.subTest(field=field):
                 self.assertIn(reason, effects["denied"][field])
+
+    def test_registered_worker_cannot_dispatch_before_qualification(self):
+        result = self.invoke("--driver", request=self.request("Q41"), timeout=180)
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        trace = json.loads(result.stdout)
+        self.assertEqual(trace["effects"]["early"], "Denied before qualification, queue empty")
+        self.assertIn("agent/developer", trace["effects"]["bindings"])
 
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
