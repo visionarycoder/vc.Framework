@@ -261,30 +261,5 @@ class Exercises(unittest.TestCase):
             self.assertEqual({p.name: p.read_bytes() for p in output.iterdir()}, {"baseline.json": b"previous"})
 
 
-    def test_requested_gap_shard(self):
-        with TemporaryDirectory() as temp:
-            output = Path(temp) / "observations"
-            shard = int(os.environ["VC_GAP_DIAGNOSTIC_SHARD"])
-            script = ("import pathlib, sys; "
-                      "sys.path.insert(0, sys.argv[1]); "
-                      "from run import catalog, inventory; "
-                      "shard = int(sys.argv[2]); "
-                      "cases = {key: row for key, row in catalog().items() if (int(key[1:]) - 1) % 3 == shard}; "
-                      "sys.exit(inventory(cases, pathlib.Path(sys.argv[3])))")
-            env = {key: value for key, value in os.environ.items() if not key.startswith("VC_RUNTIME_")}
-            result = subprocess.run([sys.executable, "-c", script, str(DRIVER.parent), str(shard), output],
-                                    env=env, text=True, capture_output=True, timeout=900)
-            self.assertTrue((output / "summary.json").is_file(), result.stdout + result.stderr)
-            summary = json.loads((output / "summary.json").read_bytes())
-            self.assertEqual(set(summary), {f"Q{n:02d}" for n in range(1, 54) if (n - 1) % 3 == shard})
-            for case, status in summary.items():
-                trace = json.loads((output / (case + ".json")).read_bytes())
-                print("GAP " + json.dumps(dict(case=case, state=status["state"],
-                    gaps=trace.get("effects", {}).get("gaps", []), error=trace.get("error"))), flush=True)
-                if case in ("Q01", "Q05", "Q12", "Q14", "Q16", "Q22", "Q28", "Q31", "Q34", "Q39", "Q41", "Q47", "Q53"):
-                    print("TRACE " + json.dumps(trace), flush=True)
-            self.assertIn(result.returncode, (0, 2), result.stderr or result.stdout)
-
-
 if __name__ == "__main__":
     unittest.main()
