@@ -232,5 +232,24 @@ class Exercises(unittest.TestCase):
             self.assertEqual({p.name: p.read_bytes() for p in output.iterdir()}, {"baseline.json": b"previous"})
 
 
+    def test_requested_gap_inventory(self):
+        with TemporaryDirectory() as temp:
+            output = Path(temp) / "observations"
+            env = {key: value for key, value in os.environ.items() if not key.startswith("VC_RUNTIME_")}
+            result = subprocess.run([sys.executable, DRIVER, "--output", output], env=env,
+                                    text=True, capture_output=True, timeout=1300)
+            self.assertTrue((output / "summary.json").is_file(), result.stdout + result.stderr)
+            summary = json.loads((output / "summary.json").read_bytes())
+            self.assertEqual(set(summary), {f"Q{number:02d}" for number in range(1, 54)})
+            for case, status in summary.items():
+                trace = json.loads((output / (case + ".json")).read_bytes())
+                print("GAP " + json.dumps(dict(case=case, state=status["state"],
+                    gaps=trace.get("effects", {}).get("gaps", []), error=trace.get("error"))), flush=True)
+                if case in ("Q01", "Q12", "Q17", "Q25", "Q28", "Q31", "Q33", "Q37", "Q40"):
+                    print("TRACE " + json.dumps(trace), flush=True)
+            self.assertIn(result.returncode, (0, 2), result.stderr or result.stdout)
+
+
+
 if __name__ == "__main__":
     unittest.main()
