@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+from xml.sax.saxutils import quoteattr
 from tempfile import TemporaryDirectory
 
 from common import check, command, delivery, root
@@ -124,8 +125,9 @@ def contracts(j):
     fixture = j.db.parent
     policy = service_dependency_policy(fixture / "analyzer")
 
-    def build(name, code, *references, executable=False, check_service=False, reject=False):
-        folder = fixture / ("forbidden-consumer" if reject else name)
+    def build(name, code, *references, executable=False, check_service=False, reject=False,
+              directory=None, project_references=()):
+        folder = fixture / (directory or name)
         folder.mkdir()
         (folder / "Source.cs").write_text(code, encoding="utf-8")
         refs = "".join(f'<Reference Include="{ref.stem}">'
@@ -133,11 +135,17 @@ def contracts(j):
                        '</Reference>' for ref in references)
         if check_service:
             refs += f'<Analyzer Include="../{policy.relative_to(fixture).as_posix()}" />'
+        metadata = ""
+        if project_references:
+            targets = root / "upstream/ifx/src/Ifx.Roslyn.Analyzers/buildTransitive/vc.Ifx.Roslyn.Analyzers.targets"
+            metadata = f"<Import Project={quoteattr(targets.as_posix())} />"
+            refs += "".join(f"<ProjectReference Include={quoteattr(project.as_posix())} />"
+                            for project in project_references)
         project = folder / (name + ".csproj")
         output = "Exe" if executable else "Library"
         project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0'
                            f'</TargetFramework><OutputType>{output}</OutputType>'
-                           f'</PropertyGroup><ItemGroup>{refs}</ItemGroup></Project>', encoding="utf-8")
+                           f'</PropertyGroup>{metadata}<ItemGroup>{refs}</ItemGroup></Project>', encoding="utf-8")
         result = command("dotnet", "build", project, "-m:1", "--disable-build-servers",
                          "-p:UseSharedCompilation=false", "-p:NuGetAudit=false", "-warnaserror:VC3700",
                          cwd=fixture, ok=not reject)
@@ -179,9 +187,13 @@ def contracts(j):
     provider = build("Access.Store.Service", "public class Store : IStore { public int Read() => 1; }", access_dll)
     violation = build("Manager.Orders.Service", "public class Orders(Store store) : IOrders { "
                       "public int Get() => store.Read(); }", manager_dll, access_dll, provider,
-                      check_service=True, reject=True)
-    check("'Manager.Orders.Service' should not depend on Service project 'Access.Store.Service'" in violation,
-          "Wrong forbidden dependency")
+                      check_service=True, reject=True, directory="forbidden-consumer")
+    provider_project = fixture / "Access.Store.Service/Access.Store.Service.csproj"
+    direct = build("Manager.Orders.Service", "public class UnusedProjectReference {}",
+                   check_service=True, reject=True, directory="forbidden-project",
+                   project_references=(provider_project,))
+    forbidden = "'Manager.Orders.Service' should not depend on Service project 'Access.Store.Service'"
+    check(forbidden in violation and forbidden in direct, "Wrong forbidden dependency")
     check(sha256(consumer.read_bytes()).hexdigest() == approved_consumer, "The denied build changed the approved caller")
     result = build("Interaction", "System.Console.Write(new Orders(new Store()).Get());",
                    consumer, provider, manager_dll, access_dll, executable=True)
@@ -192,9 +204,9 @@ def contracts(j):
     run.write_text(json.dumps(data))
     command("dotnet", delivery, "gate", "integrated", j.evidence / "scope.json", run, ok=False)
     return dict(early=early, publication=missing, unpublished=unpublished, published=consumer_scope["publications"],
-                managerBeforeProvider=approved_consumer, forbiddenReference="VC3700",
+                managerBeforeProvider=approved_consumer, forbiddenReference="VC3700", forbiddenProjectReference="VC3700",
                 provider=sha256(provider.read_bytes()).hexdigest(), result=result, substituteRejected=True,
-                gaps=["Uses an isolated publication fixture and opts into VC3700 for declared Service dependencies. "
+                gaps=["Uses an isolated publication fixture and opts into VC3700 for declared and direct Service dependencies. "
                       "Verify the deployed dependency gate and both services independently."])
 
 

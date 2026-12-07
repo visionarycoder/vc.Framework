@@ -14,10 +14,12 @@ CAPABILITY = "surface/ifx/transfer-text@1"
 IFX_PATH = "src/ifx/transfer_text.py"
 IFX_CODE = 'def normalize(value):\n    return " ".join(value.split()).upper()\n'
 GUIDANCE = "guidance/ifx/transfer-text@1"
+INCREMENT = "transfer-reuse"
 CONSUMERS = {
     "manager/orders": ("src/Manager.Orders.Service/import_text.py", "normalize_import", "migrate-orders"),
     "engine/transfers": ("src/Engine.Transfers.Service/export_text.py", "normalize_export", "migrate-transfers"),
 }
+INCREMENT_ITEMS = [PRODUCER, *(item[2] for item in CONSUMERS.values())]
 
 
 def legacy(function):
@@ -42,7 +44,9 @@ def prepare(call, key, worker, component, path, before, *, inputs=None, dependen
                 sha256=None if before is None else digest(before))
     reuse = (dict(decision="reuse", suitable=[CAPABILITY], rationale="Use the accepted shared formatter.")
              if dependencies else None)
-    plan = call.work.stage_plan(key, worker, component=component, paths={path: spec}, reuse=reuse)
+    increment = INCREMENT if key in INCREMENT_ITEMS else None
+    plan = call.work.stage_plan(key, worker, component=component, paths={path: spec}, reuse=reuse,
+                                increment=increment, review=increment is None)
     call.work.register(key, worker, key, construction=plan, dependencies=dependencies)
     call.work.items[key]["scope"]["inputs"].update(inputs or {})
 
@@ -140,6 +144,18 @@ def work_record(call, item):
     return call("delivery", "scribe", command="read", address="work/" + item)["result"]
 
 
+def increment_request(call):
+    record = work_record(call, INCREMENT_ITEMS[-1])
+    completed = json.loads(record["Content"])["Control"]["Receipts"]
+    candidate = completed["candidate"]
+    report = encoded(dict(candidate=candidate, findings={}))
+    sha256 = digest(report)
+    (call.home / "debt" / (sha256 + ".json")).write_bytes(report.encode())
+    call("audit-debt", "auditor", candidate=candidate, sha256=sha256)
+    return dict(id=INCREMENT, candidate=candidate, scanSha256=sha256,
+                independentVerification=completed["independentVerification"], approvals=completed["approvals"])
+
+
 def producer_package(call, decision, denied):
     worker = "dev/ifx"
     prepare(call, PRODUCER, worker, "ifx", IFX_PATH, None,
@@ -186,12 +202,17 @@ def migration(call, component, ticket, prerequisite, denied, first):
 def exercise():
     workers = ("aa/ifx", "dev/ifx", "aa/manager/orders", "dev/manager/orders", "aa/engine/transfers",
                "dev/engine/transfers", "aa/manager/customers", "dev/manager/customers")
-    with trial(extra_workers=workers) as call:
+    with trial(extra_workers=workers, increments={INCREMENT: INCREMENT_ITEMS}) as call:
         seed(call, SOURCE, ORIGINAL)
         (call.suite / IFX_PATH).parent.mkdir(parents=True)
         for path, function, _ in CONSUMERS.values():
             seed(call, path, legacy(function))
         prepare(call, "discover-transfer-format", "developer", "fixture", SOURCE, ORIGINAL)
+        surface = "surface.md"
+        surface_sha = digest((call.suite / surface).read_bytes().decode())
+        for component in ("ifx", *CONSUMERS):
+            call("review-increment", "aa/" + component, id=INCREMENT, path=surface, sha256=surface_sha)
+        call("start-increment", "pm", id=INCREMENT)
         job = start(call, "discover-transfer-format", "developer")
         return run_rollout(call, job)
 
@@ -244,18 +265,36 @@ def run_rollout(call, job):
         receipts[component] = migration(call, component, ticket, prerequisite, denied, first)
         if first:
             denied["partialClosure"] = call("close-ifx-rollout", "scribe", denied=True, guidance=guidance)
-    path, function, _ = next(iter(CONSUMERS.values()))
+    path, function, first_consumer = next(iter(CONSUMERS.values()))
     changed = call.suite / path
     changed.write_bytes(legacy(function).encode())
     denied["staleMigration"] = call("close-ifx-rollout", "scribe", denied=True, guidance=guidance)
     changed.write_bytes(migrated(function).encode())
     denied["wrongClosure"] = call("close-ifx-rollout", "pm", denied=True, guidance=guidance)
+    closure = increment_request(call)
+    denied["pendingIncrementRollout"] = call("request-increment-closure", "pm", denied=True, **closure)
+    check("Scribe rollout reconciliation required" in denied["pendingIncrementRollout"],
+          "A completed producer escaped its approved increment rollout")
     closed = call("close-ifx-rollout", "scribe", guidance=guidance)
     migrations = {key: proof["reference"] for key, proof in receipts.items()}
     check(closed["outcomes"] == migrations, "Scribe reconciliation did not retain every verified migration")
+    approved = call("request-increment-closure", "pm", **closure)
+    log = call.home / "verification" / ("verify-" + first_consumer + ".log")
+    original = log.read_bytes()
+    log.write_bytes(b"changed prior independent verification")
+    denied["staleIncrementRollout"] = call("request-increment-closure", "pm", denied=True, **closure)
+    denied["staleApprovedRollout"] = call("close-increment", "scribe", denied=True, **approved)
+    denied["staleDependentRollout"] = call.work.advance(dependent, "Assigned", denied=True)
+    check(denied["staleIncrementRollout"] == denied["staleApprovedRollout"] == denied["staleDependentRollout"] ==
+          "independent work verification is missing or changed", "Increment closure used a stale rollout")
+    log.write_bytes(original)
+    increment = call("close-increment", "scribe", **approved)
+    check(increment["reuseRollouts"] == {PRODUCER: closed["reference"]}
+          and set(increment["completions"]) == set(INCREMENT_ITEMS),
+          "Increment closure did not bind the exact completed producer rollout")
     released = start(call, dependent, "developer")
     return dict(producerRevision=producer["Revision"], publication=reference, availability=available["reference"],
                 guidance=guidance, recipients=notification["recipients"],
                 tickets={key: value["reference"] for key, value in tickets.items()}, migrations=migrations,
-                closure=closed["reference"], released=released["assignment"]["execution"], denied=denied,
+                 closure=closed["reference"], increment=increment, released=released["assignment"]["execution"], denied=denied,
                 gaps=["Observe the same rollout, notifications and migrated callers on the installed suite."])

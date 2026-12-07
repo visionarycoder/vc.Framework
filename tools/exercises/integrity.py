@@ -18,6 +18,52 @@ def verify(path, manifest, expected=None):
     return [line.removeprefix(str(path) + ": ") for line in run.stderr.splitlines()]
 
 
+def add_ontology_entry(call, path):
+    target = call.suite / path
+    before = target.read_bytes()
+    expected = sha256(before).hexdigest()
+    address = "ontology/orders/order-item"
+    query = dict(id="add-order-item", path=path, expected=expected, entry=address, operation="add",
+                 source="requirement/behavior@1", wording="The requested quantity of one kind of goods.",
+                 reason="Give order quantities an approved noun.")
+    denied = {}
+    for key, changes in (
+        ("stale", {"expected": "0" * 64}),
+        ("existing", {"entry": "ontology/orders/order"}),
+        ("domain", {"entry": "ontology/shipping/destination"}),
+    ):
+        denied[key] = call("request-ontology-change", "sa", denied=True, **{**query, **changes})
+    check("stale ontology request" in denied["stale"] and "already exists" in denied["existing"]
+          and "separately approved scope" in denied["domain"], "An invalid addition was routed")
+    opened = call("request-ontology-change", "sa", **query)
+    check(opened["entry"] == address and opened["expected"] == expected and "before" not in opened,
+          "The new entry was bound to a nonexistent baseline revision")
+    job = call.begin("add-entry", "po", markdown={path: ["update"]})
+    call("route-ontology-change", "pm", id=query["id"], job=job["id"])
+    new_block = f"## {address}\nRevision: 1\nKind: noun\nDefinition: {query['wording']}\nSource: {query['source']}\n"
+    prefix = before.decode("utf-8").replace("version: 1.0.1\n", "version: 1.0.2\n")
+    publication = dict(id="publication/ontology/orders@3", path=path, expected=expected,
+                       job=job["id"], lease=job["lease"])
+    denied["unlinked"] = call("propose", "po", denied=True, content=prefix + new_block, **publication)
+    amended = prefix.replace("## ontology/orders/submit-order\nRevision: 1\n",
+                             "## ontology/orders/submit-order\nRevision: 2\n")
+    approved = dict(ontologyChange=query["id"], rationale="Add the approved order item term.", **publication)
+    denied["broadened"] = call("propose", "po", denied=True, content=amended + new_block, **approved)
+    check("link the routed ontology change" in denied["unlinked"]
+          and "differs from the addressed change" in denied["broadened"]
+          and target.read_bytes() == before, "A new term allowed an unapproved replacement")
+    call("propose", "po", content=prefix + new_block, **approved)
+    receipt = call("publish", "scribe", id=publication["id"])
+    actual = target.read_bytes()
+    record = next(item for item in call("ontology-changes", "pm") if item["id"] == query["id"])
+    check(actual == (prefix + new_block).encode() and receipt["sha256"] == sha256(actual).hexdigest()
+          and record["decision"]["sha256"] == receipt["sha256"]
+          and record["publication"] == {"id": publication["id"], **receipt},
+          "The new term changed existing bytes or bypassed protected publication")
+    check(call("read", "pm", id="dependent")["state"] == "running", "Addition held existing entry consumers")
+    return dict(entry=address, existingEntryPinsKept=True, receipt=receipt, denied=denied)
+
+
 def ontology(path, manifest):
     from lifecycle import trial
 
@@ -29,6 +75,7 @@ def ontology(path, manifest):
         "prerequisite": dict(kind="planning", to="agent/pm", message="Define a reusable order decision"),
         "transitive": dict(kind="planning", to="agent/pm", message="Use the order decision"),
         "follow-up": dict(kind="discovery", to="agent/po", message="Review order definition"),
+        "add-entry": dict(kind="discovery", to="agent/po", message="Review order item term"),
     }
 
     def entry(content, address):
@@ -146,7 +193,10 @@ def ontology(path, manifest):
         expired = verify(path, dependent_manifest, "checkpoint is stale")
         check(any("stale evidence" in line for line in expired), "Reused old evidence")
         renewed = verify(path, evidence(changed, 2, entry_digest, "changeset/dependent"))
-        return dict(intake=intake, denied=denied, unlinked=unlinked, decision=case["decision"], receipt=receipt,
+        call("ack", "po", id=follow_up["id"], lease=follow_up["lease"], disposition="submitted",
+             result=receipt["sha256"])
+        addition = add_ontology_entry(call, name)
+        return dict(addition=addition, intake=intake, denied=denied, unlinked=unlinked, decision=case["decision"], receipt=receipt,
                     unaffected=unaffected, invalidated=expired, staleAssignment=stale, stalePrerequisite=stale_prerequisite,
                     resumed=fresh["assignment"]["execution"], renewed=renewed,
                     gaps=["The shared design and planned gate still checks the whole live ontology against one PM "
@@ -154,8 +204,10 @@ def ontology(path, manifest):
                           "protected per-assignment evidence and compatible current-gate decisions."])
 
 def run(n):
-    from host_controls import source, verification
+    from host_controls import lineage, source, verification
 
+    if n in (5, 21):
+        return lineage(n)
     if n in (2, 3, 4, 11):
         return source(n)
     if n in (6, 7, 8, 9):
@@ -164,20 +216,11 @@ def run(n):
         root = Path(tmp)
         path = root / "manifest.json"
         manifest = json.loads((gov / "templates/logical-software-integrity/change-set.lsi.json").read_bytes())
-        test = manifest["verifications"][0]
         if n == 1:
             return ontology(path, manifest)
         if n == 12:
             from design_authority import run as design_review
             return design_review()
-        if n in (5, 21):
-            actor = {5: "agent/developer/subagent", 21: "agent/aa"}[n]
-            manifest["implementations"][0]["author"] = test["verifier"] = actor
-            rejected = verify(path, manifest, "not independent")
-            test["verifier"] = "agent/reviewer"
-            result = dict(author=actor, rejected=rejected, separateVerifier=verify(path, manifest),
-                          gaps=["LSI verifies named authors, not independently authenticated reviewer lineage or approvals."])
-            return result
         check(n == 10, "Unknown integrity case")
         return release(root)
 

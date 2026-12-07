@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 from shutil import copyfile, copytree
+import sqlite3
 import sys
 
 from common import ag, check, command, gov
@@ -14,18 +15,18 @@ def encoded(value):
 
 
 @contextmanager
-def construction(*, extra_workers=(), sources=None):
-    principals = {"agent/developer": "developer", "agent/alias": "developer"}
-    with trial(extra_workers=("alias", *extra_workers), principals=principals,
-               increments={"increment": ["orders"]}) as call:
+def construction(*, extra_workers=(), sources=None, worker="developer", principals=None, **options):
+    identities = {"agent/developer": "developer", "agent/alias": "developer"} | (principals or {})
+    with trial(extra_workers=("alias", *extra_workers), principals=identities,
+               increments={"increment": ["orders"]}, **options) as call:
         seed(call, SOURCE, ORIGINAL)
         seed(call, TEST, ORIGINAL)
         for name, content in (sources or {}).items():
             seed(call, name, content)
         command("git", "init", "-q", cwd=call.suite)
-        plan = call.work.stage_plan("orders", "developer", increment="increment",
+        plan = call.work.stage_plan("orders", worker, increment="increment",
                                     paths={SOURCE: dict(op="replace", sha256=digest(ORIGINAL))})
-        job = call.begin("orders", "developer", construction=plan)
+        job = call.begin("orders", worker, construction=plan)
         yield call, job
 
 
@@ -175,12 +176,78 @@ def review(call, item):
 
 
 def candidate(call, job, *, path=SOURCE, content=REPLACEMENT):
-    effect(call, job, "developer", path, content)
+    worker = job["to"].removeprefix("agent/")
+    effect(call, job, worker, path, content)
     item = call("freeze-candidate", "pm", id=job["id"])
     journal(call, job, "Ready for Review", 4, item["reference"])
-    call("ack", "developer", id=job["id"], lease=job["lease"], disposition="submitted",
+    call("ack", worker, id=job["id"], lease=job["lease"], disposition="submitted",
          result=item["reference"])
     return item
+
+
+def lineage(n):
+    if n == 5:
+        contributor, reviewer = "developer/subagent", "alias"
+    else:
+        contributor, reviewer = "developer", "aa/database/orders-schema"
+    principal = "contributing-principal"
+    identities = {"agent/" + contributor: principal, "agent/" + reviewer: principal}
+    extra_workers = (contributor,) if n == 5 else (reviewer,)
+    path = "docs/business/review-note.md"
+    plans = {"publication": dict(kind="discovery", to="agent/po", message="Publish approved review note")}
+    configured = dict(candidateReviewers={"orders": ["agent/" + reviewer]})
+    if n == 21:
+        configured.update(documents={"agent/po": [path]}, planning=plans)
+
+    with construction(extra_workers=extra_workers, worker=contributor, principals=identities, **configured) as (call, job):
+        denied_roles = [reviewer]
+        if n == 21:
+            publication = call.begin("publication", "po", markdown={path: ["create"]})
+            note = "---\ntitle: Review note\n---\n\n# Review note\n"
+            call("propose", "po", id="review-note", path=path, content=note, expected=None,
+                 job=publication["id"], lease=publication["lease"])
+            call("publish", "scribe", id="review-note")
+            call("ack", "po", id=publication["id"], lease=publication["lease"], disposition="submitted",
+                 result="Published")
+            denied_roles.append("po")
+        item = candidate(call, job)
+        reference = item["reference"]
+        check(principal in item["contributors"], "Frozen lineage lost the construction principal")
+        if n == 21:
+            check("agent/po" in item["contributors"], "Frozen lineage lost the Scribe publication's author")
+        folder = call.home / "reviews"
+        folder.mkdir()
+
+        def submit(role, denied=False):
+            note = "Reviewed exact frozen candidate as " + role
+            sha256 = digest(note)
+            (folder / sha256).write_bytes(note.encode())
+            return call("review-candidate", role, denied=denied, candidate=reference,
+                        evidenceSha256=sha256, outcome="accepted")
+
+        rejected = {role: submit(role, denied=True) for role in denied_roles}
+        check(all("independent of contributors" in reason for reason in rejected.values()),
+              "Contributor credential bypassed review independence")
+        decisions = {}
+        for role in item["reviewers"]:
+            alias = role.removeprefix("agent/")
+            if alias not in denied_roles:
+                decisions[alias] = submit(alias)
+        check(decisions["ea"]["outcome"] == "accepted", "Independent EA could not submit a review")
+        with sqlite3.connect((call.home / "runtime.db").as_uri() + "?mode=ro", uri=True) as db:
+            state = json.loads(db.execute("SELECT snapshot FROM runtime WHERE id = 1").fetchone()[0])
+        check(set(state["candidateReviews"][reference]) == {"agent/" + role for role in decisions},
+              "Denied or missing review entered the protected candidate record")
+        passed = verified(call, item)
+        approvals = dict(independentVerification=passed["reference"], approvals=passed["approval"])
+        denied = journal(call, job, "Accepted", 5, reference, approvals, denied=True)
+        check("missing or rejected candidate review by agent/" + reviewer in denied, "Unresolved review advanced work")
+        record = call("delivery", "scribe", command="read", address="work/" + job["id"])["result"]
+        check(record["Revision"] == 5 and json.loads(record["Content"])["Change"]["Target"] == "Ready for Review",
+              "Denied review changed the accepted work state")
+        return dict(contributors=item["contributors"], rejected=rejected, independent=decisions["ea"],
+                    noAcceptedEffect=denied, reviewRevision=record["Revision"],
+                    gaps=["Confirm reviewer lineage and credential separation in the installed runtime."])
 
 
 def verification(n):

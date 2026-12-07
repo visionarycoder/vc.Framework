@@ -7,9 +7,10 @@ import secrets
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 from common import ag, check, command, delivery, gov, root, validator
-from journal import Journal
+from journal import Journal, digest
 
 ACCESS_SCOPE = "access/orders"
 SCHEMA_SCOPE = "database/orders-schema"
@@ -53,6 +54,9 @@ def registry(folder, n):
     tokens = {r: secrets.token_hex(24) for r in
               ("ceo", "scribe", "auditor", "supervisor", "pm", "po", "ta", schema, access, "temporary")}
     roles = [dict(address="agent/" + k, credential=sha256(v.encode()).hexdigest()) for k, v in tokens.items()]
+    if n == 41:
+        developer = next(role for role in roles if role["address"] == "agent/developer")
+        developer["provider"] = None
     launch = dict(launch="trial@1", suiteId="probe", root=str(suite), roles=roles, governance=str(gov),
                   authorityHome=str(folder / "authority"),
                   delivery=str(delivery), validator=str(validator), harnessRevision="disposable")
@@ -127,6 +131,93 @@ def registry(folder, n):
     return result
 
 
+def temporary_document_ownership():
+    from lifecycle import trial
+
+    path, item = SCHEMA_DESIGN, "schema-after-transfer"
+    pending_path, pending_item = "docs/design/prepared.md", "prepared-before-transfer"
+    old, new = "sa", "aa/fixture"
+    grant_options = {
+        "planning": {item: dict(kind="architecture", to="agent/" + old, message=item),
+                     pending_item: dict(kind="architecture", to="agent/" + old, message=pending_item),
+                     "other-design": dict(kind="architecture", to="agent/" + old, message="Other design")},
+        "planningDocuments": [path, pending_path],
+        "documentOwnerLeases": {
+            path: dict(owner="agent/" + old, expires=1, decision="decision/temporary-owner@1"),
+            pending_path: dict(owner="agent/" + old, expires=time.time() + 600, decision="decision/temporary-owner@2"),
+        },
+    }
+    with trial(documents={"agent/" + old: [path, pending_path]}, **grant_options) as call:
+        earlier = call("document-owner", "pm", path=path)
+        call.work.register(item, old, item, purpose="architecture", owner=earlier["owner"], markdown={path: ["create"]})
+        scope = call.work.items[item]["scope"]
+        scope["inputs"] = {earlier["reference"]: earlier["sha256"]}
+        expired = call.work.advance(item, "Assigned", denied=True)
+        check("grant expired" in expired, "Expired document owner retained authority")
+        other = call.begin("other-design", old)
+        call("ack", old, id=other["id"], lease=other["lease"], result="unaffected")
+        check(call("status")["state"] == "running", "An expired document stopped unrelated work")
+        pending = call("document-owner", "pm", path=pending_path)
+        call.work.register(pending_item, old, pending_item, purpose="architecture", owner=pending["owner"],
+                           markdown={pending_path: ["create"]})
+        call.work.items[pending_item]["scope"]["inputs"] = {pending["reference"]: pending["sha256"]}
+        unfinished = call.begin(pending_item, old)
+        call("propose", old, id=pending_item, path=pending_path, content="# Pending\n", expected=None,
+             job=unfinished["id"], lease=unfinished["lease"])
+        call("prepare-publish", "scribe", id=pending_item)
+        call("fail", old, id=unfinished["id"], lease=unfinished["lease"], result="reconcile pending publication")
+        call("stop")
+
+        grant_file, next_file = call.home / "grant.json", call.home / "next-grant.json"
+        successor = json.loads(grant_file.read_bytes())
+        successor["documents"][path] = "agent/" + new
+        successor["documents"][pending_path] = "agent/" + new
+        successor["planning"][item]["to"] = "agent/" + new
+        successor["planning"][pending_item]["to"] = "agent/" + new
+        successor.pop("documentOwnerLeases")
+        staged = json.dumps(successor).encode()
+        next_file.write_bytes(staged)
+        approved_digest = digest(next_file)
+        no_ceo = call("confirm-rebind", "scribe", denied=True, sha256=approved_digest)
+        check("CEO approval" in no_ceo, no_ceo)
+        no_pm = call("rebind", "pm", denied=True, sha256=approved_digest)
+        check("requires ceo" in no_pm, no_pm)
+        ceo = call("rebind", sha256=approved_digest)
+        check(ceo["requiresScribe"] and call("document-owner", "pm", path=path) == earlier,
+              "CEO authorization prematurely changed the registry")
+        next_file.write_bytes(staged + b" ")
+        changed = call("confirm-rebind", "scribe", denied=True, sha256=digest(next_file))
+        check("exact successor" in changed, changed)
+        next_file.write_bytes(staged)
+        receipt = call("confirm-rebind", "scribe", sha256=approved_digest)
+        next_file.replace(grant_file)
+        current = call("document-owner", "pm", path=path)
+        check(current["owner"] == "agent/" + new and current["revision"] == earlier["revision"] + 1
+              and current["receipt"] == receipt["receipt"], "Registry did not record the Scribe transfer")
+        check(call("confirm-rebind", "scribe", sha256=approved_digest) == receipt, "Receipt replay changed")
+        decision_file = call.home / "pm.json"
+        decision = json.loads(decision_file.read_bytes())
+        decision_file.write_bytes(json.dumps(dict(decision, grantSha256=digest(grant_file))).encode())
+        call("start")
+        superseded = call("publish", "scribe", denied=True, id=pending_item)
+        check("superseded by owner transfer" in superseded and not (call.suite / pending_path).exists(),
+              "A prepared publication survived an ownership transfer")
+        work = call.work.items[item]
+        work["worker"] = new
+        scope.update(owner=current["owner"], component="fixture")
+        stale = call.work.advance(item, "Assigned", denied=True)
+        check("refresh the document owner registry" in stale, stale)
+        scope["inputs"] = {current["reference"]: current["sha256"]}
+        job = call.begin(item, new)
+        content = "# Accepted schema\n"
+        call("propose", new, id=item, path=path, content=content, expected=None, job=job["id"], lease=job["lease"])
+        publication = call("publish", "scribe", id=item)
+        check(publication["sha256"] == digest(call.suite / path), "Successor publication lacked readback")
+        return dict(expired=expired, unaffected=other["id"], absentCEO=no_ceo, pmDenied=no_pm,
+                    changedSuccessor=changed, staleRegistry=stale, supersededProposal=superseded, receipt=receipt["receipt"],
+                    registry=current["reference"], publication=publication["sha256"])
+
+
 def specialist_routing():
     from lifecycle import trial
 
@@ -168,6 +259,127 @@ def specialist_routing():
             receipts[item] = dict(actor="agent/" + role, assignment=job["assignment"]["sha256"],
                                  publication=receipt["sha256"])
         return dict(mismatchedScope=wrong_scope, crossScopeWrite=denied, receipts=receipts)
+
+
+def schema_migration():
+    from host_controls import candidate, clear_scan, journal, review, run_verification
+    from lifecycle import trial, write
+    from plan_gate import approve, seed
+
+    schema, access = "aa/" + SCHEMA_SCOPE, "aa/" + ACCESS_SCOPE
+    item, path = "order-migration", "src/migrations/orders.sql"
+    sql = "ALTER TABLE orders ADD COLUMN status TEXT NOT NULL DEFAULT 'pending';\nPRAGMA user_version=2;\n"
+    specification = dict(script=path, sourceSchema="schema/orders@1", targetSchema="schema/orders@2",
+                         data="fixtures/orders@1", compatibility="review/orders-compatibility@1",
+                         recovery="review/orders-recovery@1")
+    with trial(extra_workers=(schema, access)) as call:
+        seed(call, "src/Orders.cs", "public static class Orders { public static int Count() => 1; }\n")
+        (call.suite / path).parent.mkdir(parents=True)
+        prepared = call.work.stage_plan(item, "developer", component=SCHEMA_SCOPE,
+                                        paths={path: {"op": "create", "sha256": None}}, approve=False)
+        prepared["body"]["migration"] = specification
+        temporary = call.home / "construction/migration-plan.json"
+        prepared["planSha256"] = write(temporary, prepared["body"])
+        temporary.replace(temporary.parent / (prepared["planSha256"] + ".json"))
+        wrong_owner = approve(call, item, prepared, actor=access, denied=True)
+        check("responsible architect" in wrong_owner, "An architect approved another component's migration")
+        approve(call, item, prepared)
+        job = call.begin(item, "developer", construction=prepared)
+        frozen = candidate(call, job, path=path, content=sql)
+        migration = frozen["migration"]
+        check(migration["scriptSha256"] == digest(call.suite / path) and migration["owner"] == "agent/" + schema,
+              "Frozen migration did not bind the scoped owner and applied script")
+        missing = run_verification(call, frozen, "missing-rehearsal",
+                                   [sys.executable, "-I", "-c", "print('passed')"])
+        bare = call("approve-verification", "ta", denied=True, id=missing["id"], resultSha256=missing["resultSha256"])
+        check("migration rehearsal report" in bare, "A passing exit code replaced rehearsal evidence")
+
+        rehearsal = """
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+migration = json.loads(sys.argv[1])
+sql = Path(migration["script"]).read_bytes()
+assert hashlib.sha256(sql).hexdigest() == migration["scriptSha256"]
+db, backup = sqlite3.connect(":memory:"), sqlite3.connect(":memory:")
+db.executescript("CREATE TABLE orders(id INTEGER, amount INTEGER); "
+                 "INSERT INTO orders VALUES(1, 15), (2, 25); PRAGMA user_version=1;")
+baseline = db.execute("SELECT COUNT(*), SUM(amount) FROM orders").fetchone()
+db.backup(backup)
+db.executescript("BEGIN;\\n" + sql.decode())
+db.rollback()
+assert db.execute("PRAGMA user_version").fetchone() == (1,)
+assert tuple(row[1] for row in db.execute("PRAGMA table_info(orders)")) == ("id", "amount")
+db.executescript(sql.decode())
+assert db.execute("PRAGMA user_version").fetchone() == (2,)
+assert db.execute("SELECT COUNT(*), SUM(amount) FROM orders").fetchone() == baseline
+assert db.execute("SELECT amount FROM orders WHERE id=1").fetchone() == (15,)
+assert db.execute("SELECT status FROM orders WHERE id=1").fetchone() == ("pending",)
+db.execute("INSERT INTO orders(id, amount) VALUES(3, 10)")
+assert db.execute("SELECT status FROM orders WHERE id=3").fetchone() == ("pending",)
+db.commit()
+backup.backup(db)
+assert db.execute("PRAGMA user_version").fetchone() == (1,)
+assert db.execute("SELECT COUNT(*), SUM(amount) FROM orders").fetchone() == baseline
+assert tuple(row[1] for row in db.execute("PRAGMA table_info(orders)")) == ("id", "amount")
+observations = {
+    "reconciliation": f"Matched {baseline[0]} orders totaling {baseline[1]} across migration.",
+    "mixedVersions": "Legacy reads and inserts worked with the new status column.",
+    "restart": "Interrupted transaction rolled back to schema 1 before a successful retry.",
+    "restoration": "Restoring the backup recovered source schema 1 and the original orders.",
+}
+print(json.dumps({"migration": migration,
+                  "checks": {key: {"outcome": "passed", "observation": value}
+                             for key, value in observations.items()}}))
+"""
+        run = run_verification(call, frozen, "migration-rehearsal",
+                               [sys.executable, "-I", "-c", rehearsal, json.dumps(migration)])
+        accepted = call("approve-verification", "ta", id=run["id"], resultSha256=run["resultSha256"])
+        approvals = dict(independentVerification=accepted["reference"], approvals=accepted["approval"],
+                         migration=accepted["migration"])
+        scan = clear_scan(call, frozen)
+        review(call, frozen)
+        request = {key: migration[key] for key in ("scriptSha256", "sourceSchema", "targetSchema")}
+        request.update(item=item, candidate=frozen["reference"])
+        premature = call("migration-readiness", "scribe", denied=True, **request)
+        check("completed migration" in premature, premature)
+        journal(call, job, "Accepted", 5, frozen["reference"], approvals, duplicate_scan=scan)
+        completed = journal(call, job, "Completed", 6, frozen["reference"], approvals, duplicate_scan=scan)
+        mismatched = call("migration-readiness", "scribe", denied=True,
+                          **dict(request, sourceSchema="schema/orders@9"))
+        check("differ from the approved migration" in mismatched, mismatched)
+        substituted = call("migration-readiness", "scribe", denied=True, **dict(request, scriptSha256="0" * 64))
+        check("differ from the approved migration" in substituted, substituted)
+        location = call.suite / path
+        location.write_bytes((sql + "-- Changed after rehearsal.\n").encode())
+        stale = call("migration-readiness", "scribe", denied=True, **request)
+        check("superseded candidate bytes" in stale, stale)
+        location.write_bytes(sql.encode())
+        ready = call("migration-readiness", "scribe", **request)
+        check(ready["workSha256"] == completed["Sha256"] and ready["rehearsal"] == accepted["reference"],
+              "Promotion check did not use the completed work and independent rehearsal")
+        target = "environment/staging@1"
+        promotion = dict(Suite="orders", Launch="decision/launch@1", Generation="pm@1",
+                         Item="unpromoted-integration", CompletedRevision=7, CompletedSha256="1" * 64,
+                         Candidate=frozen["reference"], Artifact="package/orders@1", ArtifactSha256="2" * 64,
+                         Target=target, Authorization="decision/release@1", MigrationProofs={item: ready["proof"]})
+        write(call.home / "release-promotion.json", promotion)
+        proposed = {key: value for key, value in request.items() if key != "item"}
+        write(call.home / "release-migrations.json", dict(releaseSha256=promotion["CompletedSha256"],
+              artifactSha256=promotion["ArtifactSha256"], target=target, migrations={item: proposed}))
+        scripts = call.home / "evidence/release-migrations"
+        scripts.mkdir()
+        packaged = scripts / (migration["scriptSha256"] + ".bin")
+        packaged.write_bytes(b"Changed bytes extracted from selected release")
+        changed_release = call("delivery", "scribe", denied=True, command="promote-release")
+        check("selected release migration bytes differ" in changed_release,
+              "Actual release entry point did not reject changed selected migration bytes")
+        return dict(wrongOwner=wrong_owner, missingRehearsal=bare, premature=premature,
+                    wrongSourceSchema=mismatched, wrongDigest=substituted, changedBytes=stale,
+                    changedReleaseMigration=changed_release, approval=ready)
 
 
 def planning():
@@ -224,7 +436,8 @@ def run(n):
         if n == 41:
             return dict(**registry(folder, n), gaps=["One stopped supervisor cycle does not demonstrate independent monitoring of a running host."])
         if n == 16:
-            return dict(**registry(folder, n), gaps=["Document ownership and launch expiry do not prove ad hoc grant expiry or CEO/Scribe-controlled resumption."])
+            return dict(**registry(folder, n), ownerLease=temporary_document_ownership(),
+                        gaps=["Scoped Markdown ownership is exercised. Arbitrary delegated artifact and action grants require the installed ownership registry."])
         if n == 17:
             from lifecycle import trial
             ranking = dict(expected=0, outcomes=["checkout", "history"], rationale="Checkout before history")
@@ -313,8 +526,8 @@ def run(n):
             result.update(registry(folder, n))
             result["specialistRouting"] = specialist_routing()
             probe("changedData", "delivery.plans.UC1.data", "plan/UC1/data@2")
-            result["migration"] = drift("migration.sql", b"CREATE TABLE x(id INT)", b"CREATE TABLE x(id TEXT)")
-            result["gaps"] = ["Bind actual migration bytes to approval and independently verify rehearsal and promotion reconciliation on the qualified deployment."]
+            result["migration"] = schema_migration()
+            result["gaps"] = ["Verify the live target, approved migration execution and independent operational reconciliation in the installed release adapter."]
         elif n == 48:
             probe("changedEnvironment", "delivery.plans.UC1.environment", "plan/UC1/environment@2")
             probe("noEnvironment", "delivery.plans.UC1.environment", None, "environment")
