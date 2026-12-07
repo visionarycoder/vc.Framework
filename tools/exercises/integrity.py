@@ -20,30 +20,138 @@ def verify(path, manifest, expected=None):
 
 def ontology(path, manifest):
     from lifecycle import trial
-    name = "docs/business/ontology.md"
-    with trial(gate="ready", ontology=False) as call:
-        target = call.suite / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        intake = call("init", "ceo")["intake"]
-        check(intake == ["ontology", "requirements"], "Duplicate PO intake")
-        content = (gov / "templates/project-delivery" / name).read_text(encoding="utf-8")
-        content = content.replace("version: 1.0.0", "version: 1.0.1").replace("Revision: 1", "Revision: 2", 1)
-        proposal = dict(path=name, expected=None, content=content)
-        denied = call("propose", "sa", denied=True, id="proposal", **proposal)
-        check(not target.exists(), "SA changed the ontology")
-        owned = call.begin("fixture-ontology", "po", markdown={name: ["create"]})
-        call("propose", "po", id="approved", **proposal, job=owned["id"], lease=owned["lease"])
-        receipt = call("publish", "scribe", id="approved")
-        check(sha256(target.read_bytes()).hexdigest() == receipt["sha256"], "Wrong Scribe revision")
-        unaffected = verify(path, manifest)
-        manifest["changeSet"] = "changeset/dependent"
-        verify(path, manifest)
-        manifest["inputs"][0].update(revision=2, sha256=receipt["sha256"])
-        expired = verify(path, manifest, "checkpoint is stale")
-        check(any("stale evidence" in line for line in expired), "Reused old evidence")
-        return dict(intake=intake, denied=denied, receipt=receipt, unaffected=unaffected, invalidated=expired,
-                    gaps=["No automated proposal routing, dependency propagation or reassignment from PO changes."])
 
+    name = "docs/business/ontology.md"
+    changed, unchanged = "ontology/orders/order", "ontology/orders/submit-order"
+    plans = {
+        "dependent": dict(kind="planning", to="agent/pm", message="Plan order behavior"),
+        "unaffected": dict(kind="planning", to="agent/pm", message="Plan submission behavior"),
+        "prerequisite": dict(kind="planning", to="agent/pm", message="Define a reusable order decision"),
+        "transitive": dict(kind="planning", to="agent/pm", message="Use the order decision"),
+        "follow-up": dict(kind="discovery", to="agent/po", message="Review order definition"),
+    }
+
+    def entry(content, address):
+        start = content.index(f"## {address}\n")
+        end = content.find("\n## ", start + 1)
+        return content[start:] if end < 0 else content[start:end + 1]
+
+    def evidence(address, revision, checksum, change_set):
+        result = json.loads(json.dumps(manifest))
+        result["changeSet"] = change_set
+        result["inputs"] = [dict(address=address, revision=revision, sha256=checksum)]
+        result["requirements"][0]["input"] = address
+        result["verifications"][0]["evidence"] = [dict(input=address, revision=revision, sha256=checksum)]
+        result["checkpoint"]["fingerprint"] = "sha256:" + sha256(
+            f"{address}@{revision}:{checksum}\n".encode()).hexdigest()
+        return result
+
+    with trial(gate="ready", planning=plans) as call:
+        target = call.suite / name
+        second_start = call("start", "ceo", denied=True)
+        intake = call("init", "ceo")["intake"]
+        check(intake == ["ontology", "requirements"] and "invalid transition" in second_start, "Duplicate PO intake")
+        original = target.read_bytes().decode("utf-8")
+        before = sha256(target.read_bytes()).hexdigest()
+        old_entry = entry(original, changed)
+        old_digest = sha256(old_entry.encode()).hexdigest()
+        other_digest = sha256(entry(original, unchanged).encode()).hexdigest()
+        unchanged_manifest = evidence(unchanged, 1, other_digest, "changeset/unaffected")
+        dependent_manifest = evidence(changed, 1, old_digest, "changeset/dependent")
+        unaffected = verify(path, unchanged_manifest)
+        verify(path, dependent_manifest)
+
+        call.work.register("prerequisite", "pm", plans["prerequisite"]["message"], purpose="planning")
+        call.work.items["prerequisite"]["scope"]["inputs"][changed + "@1"] = old_digest
+        call.work.advance("prerequisite", "Assigned")
+        call("send", "pm", id="prerequisite")
+        source_job = call("receive", "pm")
+        call.work.start("pm", source_job)
+        call.work.advance("prerequisite", "Ready for Review")
+        call("ack", "pm", id=source_job["id"], lease=source_job["lease"], disposition="submitted", result="Order decision")
+        reviews = {"approvals": "review/order@1", "independentVerification": "review/verification@1"}
+        call.work.advance("prerequisite", "Accepted", receipts=reviews)
+        call.work.advance("prerequisite", "Completed", receipts=reviews)
+        source_revision = call.work.items["prerequisite"]["revision"]
+
+        for key, address, checksum in (("dependent", changed, old_digest), ("unaffected", unchanged, other_digest)):
+            call.work.register(key, "pm", plans[key]["message"], purpose="planning")
+            call.work.items[key]["scope"]["inputs"][address + "@1"] = checksum
+            call.work.advance(key, "Assigned")
+            call("send", "pm", id=key)
+        old_job = call("receive", "pm")
+        check(old_job["id"] == "dependent", "Expected dependent work first")
+        call.work.start("pm", old_job)
+        call.work.register("transitive", "pm", plans["transitive"]["message"], purpose="planning",
+                           dependencies={"prerequisite": source_revision})
+        call.work.advance("transitive", "Assigned")
+        call("send", "pm", id="transitive")
+
+        query = dict(id="order-change", path=name, expected=before, entry=changed, source="requirement/behavior@1",
+                     wording="Record the requested goods with the approved quantity and order number.",
+                     reason="Clarify how the order quantity is represented.")
+        denied = call("propose", "sa", denied=True, id="direct", path=name, expected=before, content=original)
+        check(sha256(target.read_bytes()).hexdigest() == before, "SA wrote to the ontology")
+        opened = call("request-ontology-change", "sa", **query)
+        check(opened == call("request-ontology-change", "sa", **query), "Duplicate PO request")
+        follow_up = call.begin("follow-up", "po", markdown={name: ["update"]})
+        call("route-ontology-change", "sa", denied=True, id=query["id"], job=follow_up["id"])
+        call("route-ontology-change", "pm", id=query["id"], job=follow_up["id"])
+        changed_entry = old_entry.replace("Revision: 1\n", "Revision: 2\n").replace(
+            "A recorded request for goods with a quantity and an order number.", query["wording"])
+        content = original.replace(old_entry, changed_entry).replace("version: 1.0.0", "version: 1.0.1")
+        update = dict(id="publication/ontology/orders@2", path=name, expected=before, content=content,
+                      job=follow_up["id"], lease=follow_up["lease"])
+        unlinked = call("propose", "po", denied=True, **update)
+        call("propose", "po", ontologyChange=query["id"], rationale="Apply the approved wording.", **update)
+        check(target.read_bytes().decode("utf-8") == original, "Decision modified the published revision")
+        receipt = call("publish", "scribe", id=update["id"])
+        check(sha256(target.read_bytes()).hexdigest() == receipt["sha256"], "Wrong Scribe revision")
+        case, = call("ontology-changes", "pm")
+        check(case["decision"]["sha256"] == receipt["sha256"]
+              and case["publication"] == {"id": update["id"], **receipt}, "Unbound PO decision or publication")
+        blocked = call("read", "pm", id="dependent")
+        check(blocked["state"] == "blocked" and blocked["ontologyInvalidation"] == update["id"],
+              "Dependent execution survived ontology publication")
+        transitive = call("read", "pm", id="transitive")
+        check(transitive["state"] == "blocked" and transitive["ontologyInvalidation"] == update["id"],
+              "Dependent of the invalidated completed prerequisite was not held")
+        call.work.advance("transitive", "Blocked")
+        call.work.items["transitive"]["execution"] += 1
+        call.work.advance("transitive", "Defined")
+        stale_prerequisite = call.work.advance("transitive", "Assigned", denied=True)
+        check("ontology prerequisite invalidated" in stale_prerequisite, "Stale completed prerequisite was reused")
+        denied_resume = call.work.advance("dependent", "Ready for Review", denied=True)
+        check("ontology input invalidated" in denied_resume, "Old work revision was still eligible")
+
+        unrelated_job = call("receive", "pm")
+        check(unrelated_job["id"] == "unaffected", "Unrelated ready work did not continue")
+        call.work.start("pm", unrelated_job)
+        call("ack", "pm", id=unrelated_job["id"], lease=unrelated_job["lease"], result="Unchanged input")
+        check(verify(path, unchanged_manifest) == unaffected, "Unrelated checkpoint changed")
+        call.work.advance("dependent", "Blocked")
+        call.work.items["dependent"]["execution"] += 1
+        call.work.advance("dependent", "Defined")
+        stale = call.work.advance("dependent", "Assigned", denied=True)
+        check("ontology input invalidated" in stale, "Stale entry was accepted in a new assignment")
+        entry_digest = sha256(changed_entry.encode()).hexdigest()
+        call.work.items["dependent"]["scope"]["inputs"] = {changed + "@2": entry_digest}
+        call.work.advance("dependent", "Assigned")
+        check(call("retry", "pm", id="dependent")["state"] == "queued", "Fresh plan did not requeue work")
+        fresh = call("receive", "pm")
+        check(fresh["id"] == "dependent" and fresh["assignment"]["execution"] != old_job["assignment"]["execution"],
+              "Expected fresh dependent work execution")
+        call.work.start("pm", fresh)
+        dependent_manifest["inputs"][0].update(revision=2, sha256=entry_digest)
+        expired = verify(path, dependent_manifest, "checkpoint is stale")
+        check(any("stale evidence" in line for line in expired), "Reused old evidence")
+        renewed = verify(path, evidence(changed, 2, entry_digest, "changeset/dependent"))
+        return dict(intake=intake, denied=denied, unlinked=unlinked, decision=case["decision"], receipt=receipt,
+                    unaffected=unaffected, invalidated=expired, staleAssignment=stale, stalePrerequisite=stale_prerequisite,
+                    resumed=fresh["assignment"]["execution"], renewed=renewed,
+                    gaps=["The shared design and planned gate still checks the whole live ontology against one PM "
+                          "delivery baseline. Independent post-change continuation of unrelated planned work requires "
+                          "protected per-assignment evidence and compatible current-gate decisions."])
 
 def run(n):
     from host_controls import source, verification
@@ -59,17 +167,16 @@ def run(n):
         test = manifest["verifications"][0]
         if n == 1:
             return ontology(path, manifest)
-        if n in (5, 12, 21):
-            actor = {5: "agent/developer/subagent", 12: "agent/sa", 21: "agent/aa"}[n]
+        if n == 12:
+            from design_authority import run as design_review
+            return design_review()
+        if n in (5, 21):
+            actor = {5: "agent/developer/subagent", 21: "agent/aa"}[n]
             manifest["implementations"][0]["author"] = test["verifier"] = actor
             rejected = verify(path, manifest, "not independent")
-            test["verifier"] = "agent/ea" if n == 12 else "agent/reviewer"
+            test["verifier"] = "agent/reviewer"
             result = dict(author=actor, rejected=rejected, separateVerifier=verify(path, manifest),
                           gaps=["LSI verifies named authors, not independently authenticated reviewer lineage or approvals."])
-            if n == 12:
-                manifest["inputs"][0]["revision"] += 1
-                result["stale"] = verify(path, manifest, "stale evidence")
-                result["gaps"].append("CEO-only and dual mandates are outside the manifest validator.")
             return result
         check(n == 10, "Unknown integrity case")
         return release(root)

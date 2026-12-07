@@ -226,27 +226,58 @@ def run(n):
         if n == 16:
             return dict(**registry(folder, n), gaps=["Document ownership and launch expiry do not prove ad hoc grant expiry or CEO/Scribe-controlled resumption."])
         if n == 17:
-            journal = Journal(folder)
-            dependencies = dict(kind="service", dependencies={"contract": 7})
-            journal.progress("service", 2, **dependencies)
-            journal.progress("contract", 2)
-            ranking = ["service", "contract"]
-            assessment = journal.call("assess", *ranking)
-            check([r["item"] for r in assessment] == ranking and
-                  [r["dependenciesReady"] for r in assessment] == [False, True], "Ranking changed")
-            refusal = journal.advance("service", 2, "Assigned", reject="Missing or stale dependency", **dependencies)
             from lifecycle import trial
-            with trial() as call:
-                reason = f"PO order {ranking}. Assign contract because {assessment[0]['reason']}."
-                call("escalate", "pm", id="priority", question=reason)
-                journal.advance("contract", 2, "Assigned")
-                decision = call("overview")["decisions"][0]
-                check(decision["actor"] == "agent/pm" and decision["question"] == reason, "Lost PM rationale")
-            assigned = journal.call("assess", *ranking)
-            check([r["item"] for r in assigned] == ranking and assigned[1]["reason"] == "State: Assigned",
-                  "PM reordered work or missed assignment")
-            return dict(assessment=assessment, refusal=refusal, assigned=assigned, rationale=decision,
-                        gaps=["The recorded rationale and assignment are in separate trials without a shared PM decision."])
+            ranking = dict(expected=0, outcomes=["checkout", "history"], rationale="Checkout before history")
+            with trial(outcomeWork={"checkout": ["checkout"], "history": ["history"]}) as call:
+                call.work.register("checkout", "developer", "checkout", kind="integration",
+                                   dependencies={"provider": 7})
+                call.work.register("history", "developer", "history", kind="integration")
+                selected = dict(item="history", revision=2)
+                denied = {}
+                denied["missingOrder"] = call("select-product-work", "pm", denied=True, order="none", **selected)
+                denied["wrongOrderRole"] = call("order-product-outcomes", "pm", denied=True, **ranking)
+                order = call("order-product-outcomes", "po", **ranking)
+                denied["wrongSelectionRole"] = call("select-product-work", "po", denied=True,
+                                                     order=order["reference"], **selected)
+                denied["missingSelection"] = call.work.advance("history", "Assigned", denied=True)
+                first = call("select-product-work", "pm", order=order["reference"], **selected)
+                expected = [dict(item="checkout", revision=2, reason="Missing or stale dependency: provider")]
+                check(first["assessments"] == expected, "Lost current higher-ranked dependency reason")
+                call("order-product-outcomes", "po", expected=1, outcomes=["history", "checkout"],
+                     rationale="Reconsider the outcome order")
+                denied["staleSelection"] = call.work.advance("history", "Assigned", denied=True,
+                                                            receipts={"productSelection": first["reference"]})
+                order = call("order-product-outcomes", "po", **{**ranking, "expected": 2})
+                receipt = call("select-product-work", "pm", order=order["reference"], **selected)
+                entry = call.work.advance("history", "Assigned",
+                                          receipts={"productSelection": receipt["reference"]})["result"]
+                committed = json.loads(entry["Content"])["Control"]["Receipts"]
+                check(committed["productSelection"] == receipt["reference"], "Journal lost the PM selection")
+                dispatch = dict(id="history", to="agent/developer", message="history")
+                denied["queueOverride"] = call("send", "pm", denied=True, priority=9, **dispatch)
+                call("send", "pm", **dispatch)
+                job = call("read", "pm", id="history")
+                check(job["priority"] == 1 and job["productPriority"] == dict(
+                    order=order["reference"], outcome="history", selection=receipt["reference"], assessments=expected),
+                    "Queue did not consume the same PM selection and order")
+                call("receive", "developer")
+                claim = call("read", "pm", id="history")["productPriorityClaim"]
+                check(claim == job["productPriority"], "Claim lost the ordered eligibility decision")
+            with trial(outcomeWork={"checkout": ["checkout"], "history": ["history"]}) as call:
+                for item in ("checkout", "history"):
+                    call.work.register(item, "developer", item, kind="integration")
+                order = call("order-product-outcomes", "po", **ranking)
+                denied["eligibleHigher"] = call("select-product-work", "pm", denied=True,
+                                                order=order["reference"], **selected)
+                checkout = call("select-product-work", "pm", item="checkout", revision=2, order=order["reference"])
+                call.work.advance("checkout", "Assigned", receipts={"productSelection": checkout["reference"]})
+                denied["undispatchedHigher"] = call("select-product-work", "pm", denied=True,
+                                                    order=order["reference"], **selected)
+                call("send", "pm", id="checkout", to="agent/developer", message="checkout")
+                next_work = call("select-product-work", "pm", order=order["reference"], **selected)
+                check(not next_work["assessments"], "Already scheduled work was treated as deferred")
+            return dict(selection=receipt, dispatch=job["productPriority"], claim=claim, denials=denied,
+                        gaps=["Verify the outcome-to-work inventory and priority decisions in the installed suite."])
         stage = {42: "planned", 43: "integrated", 47: "planned", 48: "integrated"}.get(n, "closed")
         result = {"structuralControl": gate(folder, stage)}
         def probe(label, path, value, reject=None):

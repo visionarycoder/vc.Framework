@@ -33,6 +33,8 @@ Q26 opens an increment after an approved Surface Area review, challenges incompl
 
 Q27 runs the packaged duplicate analyzer from an independent checkout of each frozen candidate. It records separate IFX AA dispositions for independently changing business rules and a shared implementation. It rejects prior evidence after the candidate changes and requires the current SA decision and tracked debt disposition before acceptance.
 
+Q17 uses the same protected PM selection at the journal assignment, queue and claim. The trace includes the higher-ranked work revision and its blocking dependency. Q28 checks an accepted IFX publication, independent availability evidence, scoped migration tickets and completion for both consumers. Q31 uses the pinned Ifx analyzer to reject a declared dependency on a concrete service project and verifies that the earlier contract-only build remains usable.
+
 The source exercises make scoped edits, run independent tests in a separate copy of the frozen checkout, and drive the journal through review and acceptance. They also exercise open debt and its CEO deferral route, retirement with outstanding work, a second runtime home in the same authority registry, and exact contract publication prerequisites.
 
 The baseline identifies the run, source revision and build hashes. Each case file contains the measured effects or error. Check its SHA-256 against `summary.json`. Store the complete directory under independent custody. Do not commit private traces.

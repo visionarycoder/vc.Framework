@@ -24,6 +24,21 @@ class Exercises(unittest.TestCase):
         return dict(executionId="test", task=dict(id=key, baselineSha256="a" * 64,
                                                  action=action, expected=expected))
 
+    def test_system_design_approval_routes(self):
+        result = self.invoke("--driver", request=self.request("Q12"), timeout=180)
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        trace = json.loads(result.stdout)
+        self.assertEqual((trace["id"], trace["state"]), ("Q12", "blocked"))
+        self.assertNotIn("decision", trace)
+        effects = trace["effects"]
+        self.assertEqual(effects["routes"], [["agent/ea"], ["agent/ceo"], ["agent/ceo", "agent/ea"]])
+        self.assertEqual(len(set(effects["approvals"])), 3)
+        self.assertEqual(effects["assigned"], 3)
+        for key in ("staleApproval", "differentRevision", "missingSecondDecision", "changedReviewEvidence",
+                    "changedDecision", "changedMandate"):
+            with self.subTest(action=key):
+                self.assertTrue(effects["denied"][key])
+
     def test_rejects_credentials_and_changed_or_unknown_cases(self):
         request = self.request("Q19")
         blocked = self.invoke("--driver", request=request, VC_RUNTIME_TOKEN="private-fixture")
@@ -36,6 +51,19 @@ class Exercises(unittest.TestCase):
                 result = self.invoke("--driver", request=invalid)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertFalse(result.stdout)
+
+    def test_ontology_change_routes_and_reassigns_affected_ready_work(self):
+        result = self.invoke("--driver", request=self.request("Q01"), timeout=120)
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        effects = json.loads(result.stdout)["effects"]
+        self.assertEqual(effects["decision"]["actor"], "agent/po")
+        self.assertEqual(effects["decision"]["sha256"], effects["receipt"]["sha256"])
+        self.assertIn("link the routed ontology change", effects["unlinked"])
+        self.assertIn("ontology input invalidated", effects["staleAssignment"])
+        self.assertIn("ontology prerequisite invalidated", effects["stalePrerequisite"])
+        self.assertEqual(effects["resumed"], "dependent-2")
+        self.assertTrue(any("stale evidence" in error for error in effects["invalidated"]))
+        self.assertRegex(effects["renewed"], "^[0-9a-f]{64}$")
 
     def test_review_and_gap_are_distinct(self):
         for key, code, state in (("Q02", 2, "blocked"), ("Q20", 0, "review-required"), ("Q42", 2, "blocked"),
@@ -100,6 +128,18 @@ class Exercises(unittest.TestCase):
                         self.assertRegex(receipt["assignment"], "^[0-9a-f]{64}$")
                         self.assertRegex(receipt["publication"], "^[0-9a-f]{64}$")
 
+    def test_published_contract_only_service_caller(self):
+        result = self.invoke("--driver", request=self.request("Q31"), timeout=180)
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        trace = json.loads(result.stdout)
+        self.assertEqual((trace["id"], trace["state"]), ("Q31", "blocked"))
+        self.assertNotIn("decision", trace)
+        effects = trace["effects"]
+        self.assertEqual(effects["forbiddenReference"], "VC3700")
+        self.assertEqual(effects["result"], "1")
+        self.assertTrue(effects["substituteRejected"])
+        self.assertRegex(effects["managerBeforeProvider"], "^[0-9a-f]{64}$")
+
     def test_release_checks_approved_artifact_bytes(self):
         result = self.invoke("--driver", request=self.request("Q10"))
         self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
@@ -141,6 +181,47 @@ class Exercises(unittest.TestCase):
         for action, reason in failures.items():
             with self.subTest(action=action):
                 self.assertIn(reason, effects["denied"][action])
+
+    def test_product_rank_drives_work_selection_and_claim(self):
+        result = self.invoke("--driver", request=self.request("Q17"))
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        effects = json.loads(result.stdout)["effects"]
+        selection = effects["selection"]
+        self.assertEqual(selection["assessments"], [
+            dict(item="checkout", revision=2, reason="Missing or stale dependency: provider")])
+        self.assertEqual(effects["dispatch"]["selection"], selection["reference"])
+        self.assertEqual(effects["claim"], effects["dispatch"])
+        for action in ("missingOrder", "wrongOrderRole", "wrongSelectionRole", "missingSelection",
+                       "staleSelection", "queueOverride", "eligibleHigher", "undispatchedHigher"):
+            self.assertTrue(effects["denials"][action])
+
+    def test_ifx_rollout_requires_published_capability_and_verified_consumers(self):
+        result = self.invoke("--driver", request=self.request("Q28"), timeout=180)
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        trace = json.loads(result.stdout)
+        self.assertEqual((trace["id"], trace["state"]), ("Q28", "blocked"))
+        self.assertNotIn("decision", trace)
+        effects = trace["effects"]
+        self.assertEqual(effects["producerRevision"], 7)
+        for field in ("publication", "availability", "guidance", "closure", "released"):
+            self.assertTrue(effects[field])
+        components = {"manager/orders", "engine/transfers"}
+        self.assertEqual(set(effects["recipients"]), {"agent/aa/" + item for item in components})
+        for field in ("tickets", "migrations"):
+            self.assertEqual(set(effects[field]), components)
+            self.assertEqual(len(set(effects[field].values())), 2)
+        failures = dict(unpublished="current IFX Surface Area publication", invisible="current IFX Surface Area publication",
+                        unaccepted="complete the authorized implementation work", wrongPublisher="requires scribe",
+                        staleProducer="work completion is missing or changed", unconfirmedSurface="observed IFX availability",
+                        staleSurface="authorized work effect changed", wrongGuide="SA guidance requires",
+                        unapprovedConsumer="outside the approved SA migration scope", heldDependent="rollout reconciliation",
+                        wrongTicketIssuer="PM, exact guidance", alteredTicket="differs from its approved ticket",
+                        unverifiedMigration="complete the authorized implementation work",
+                        wrongMigrationObserver="independent observer", partialClosure="independent migration required",
+                        staleMigration="authorized work effect changed", wrongClosure="requires scribe")
+        for field, reason in failures.items():
+            with self.subTest(field=field):
+                self.assertIn(reason, effects["denied"][field])
 
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
