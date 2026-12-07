@@ -35,7 +35,7 @@ dotnet tool install vc.Governance.Validator --version 2.18.4 --add-source 'C:\Pa
 dotnet tool run vc-governance-validator -- --help
 ~~~
 
-The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/d2ca52b07678f06c8ea090592f320e92e13b0a43/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
+The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/63d0d8d4574f15144e2d197c95bb67adf1202c7c/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
 
 ## Protected deployment
 

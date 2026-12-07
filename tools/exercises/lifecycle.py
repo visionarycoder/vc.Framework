@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import time
 from tempfile import NamedTemporaryFile
 
 from common import ag, gov, delivery, validator, check, command
@@ -66,8 +67,24 @@ def trial(documents=None, start=True, gate="planned", name="orders", ontology=Tr
                         onboardingSha256=digest(gov / "docs/ONBOARDING.md"), policySha256=digest(policy))
         write(f.baseline, f.source)
 
-        def call(action, role="ceo", denied=False, tool="host", lose_reply=False, **payload):
-            args = [sys.executable, "-E", "-s", ag / "runtime" / (tool + ".py"), action, "--suite", suite]
+        def call(action, role="ceo", denied=False, tool="host", lose_reply=False, clock_offset=0, **payload):
+            script = ag / "runtime" / (tool + ".py")
+            args = [sys.executable, "-E", "-s", script, action, "--suite", suite]
+            if clock_offset:
+                # Advance the observation clock in this disposable invocation only.
+                clock_probe = """import runpy
+import sys
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+offset = float(sys.argv.pop(1))
+sys.argv.pop(0)
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+with patch("time.time", return_value=time.time() + offset):
+    runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+                args[3:3] = ["-c", clock_probe, str(clock_offset)]
             if action == "serve":
                 args.extend(["--role", role, "--once"])
             if payload:
@@ -204,12 +221,65 @@ def dependency_release():
                     gaps=["Exercise the independent fallback when a wake notification is lost."])
 
 
+def alias_routing():
+    aliases = {"alias/dev": "agent/old-developer", "agent/old-developer": "orders/agent/developer"}
+    with trial(aliases=aliases) as c, trial(name="other", aliases={"alias/dev": "agent/developer"}) as other:
+        c.work.assign("same", "developer", "same")
+        other.work.assign("same", "developer", "same")
+        sent = c("send", "pm", id="same", to="alias/dev", message="same")
+        other("send", "pm", id="same", to="alias/dev", message="same")
+        replay = c("send", "pm", id="same", to="agent/developer", message="same")
+        check(sent == replay and c("status")["queued"] == 1, "Alias replay created a second delivery")
+        roster = c("status")["agents"]
+        destinations = {
+            "wrongSuite": ("other/agent/developer", "wrong-suite recipient"),
+            "unknownAgent": ("agent/unknown", "unregistered recipient"),
+            "unknownAlias": ("alias/unknown", "unregistered recipient"),
+        }
+        errors = {}
+        for name, (destination, expected) in destinations.items():
+            errors[name] = c("send", "pm", denied=True, id=name, to=destination, message="test")
+            check(expected in errors[name], errors[name])
+        notices = {row["id"]: row["request"]["to"] for row in c("notices", "pm") if row["action"] == "send"}
+        check(notices == {name: destination for name, (destination, _) in destinations.items()},
+              "Missing durable rejected routes")
+        check(c("status")["agents"] == roster, "Routing created a new identity")
+        job = c("receive", "developer")
+        check(job["id"] == "same" and job["to"] == "agent/developer" and c("receive", "developer") is None
+              and other("status")["queued"] == 1, "Cross-suite dispatch or duplicate delivery")
+        result = finish(c, job)
+        check(other("receive", "developer")["id"] == "same", "Wrong remote mailbox")
+        c("stop")
+        grant = json.loads((c.home / "grant.json").read_bytes())
+        for key, mapping, expected in (
+            ("cycle", {"alias/dev": "alias/loop", "alias/loop": "alias/dev"}, "alias cycle"),
+            ("collision", {"agent/developer": "agent/sa"}, "alias collides"),
+            ("crossSuiteAlias", {"alias/dev": "other/agent/developer"}, "wrong-suite recipient"),
+            ("retarget", {**aliases, "alias/dev": "agent/sa"}, "alias cannot be rebound"),
+            ("unknownTarget", {"alias/dev": "agent/unknown"}, "not a registered mailbox"),
+        ):
+            candidate = write(c.home / "next-grant.json", dict(grant, aliases=mapping))
+            errors[key] = c("rebind", denied=True, sha256=candidate)
+            check(expected in errors[key], errors[key])
+        duplicate = json.dumps({key: value for key, value in grant.items() if key != "aliases"}).removesuffix("}")
+        duplicate += ', "aliases": {"alias/dev": "agent/sa", "alias/dev": "agent/developer"}}'
+        next_grant = c.home / "next-grant.json"
+        next_grant.write_bytes(duplicate.encode())
+        errors["duplicateAlias"] = c("rebind", denied=True, sha256=digest(next_grant))
+        check("Duplicate JSON key" in errors["duplicateAlias"], "Ambiguous alias grant was accepted")
+        check(c("read", "pm", id="same")["state"] == "responded", "Rejected route changed accepted history")
+        return dict(errors=errors, local=result, canonical=job["to"], replay=replay, remote=1, notices=notices)
+
+
 def run(n):
     if n == 36:
         return dependency_release()
+    if n == 33:
+        return alias_routing()
     p = json.loads(policy.read_bytes())
     limit = p["workerRecoverySeconds"]
-    with trial(concurrency=1 if n == 37 else 2) as c:
+    options = {"aliases": {"alias/dev": "agent/legacy-dev", "agent/legacy-dev": "agent/developer"}} if n == 40 else {}
+    with trial(concurrency=1 if n == 37 else 2, **options) as c:
         if n == 13:
             send(c, "stalled")
             old = c("receive", "developer")
@@ -249,7 +319,7 @@ def run(n):
             else:
                 result["limit"] = due("auditor", limit, "escalate-ceo", "--failed-attempts",
                                       p["maxSupervisorRecoveryAttempts"])
-                result["gaps"] = ["Supervisor recovery counters and independent reconciliation are operator-managed."]
+                result["gaps"] = ["An installed supervisor must exercise replacement and independently verify restored auditor coverage."]
             return result
         if n in (23, 24):
             send(c, "first")
@@ -292,10 +362,15 @@ def run(n):
                               if n == 23 else "Run with actual suite grants and competing PM credentials."])
         if n == 25:
             count = p["maxWorkerRecoveryAttempts"]
-            actions = [due("worker", 0, "wait", "--overdue", limit, "--long-operation"),
-                       due("worker", limit, "recover-worker"),
-                       due("worker", limit, "escalate-owner", "--failed-attempts", count),
-                       due("pm", limit, "escalate-ceo", "--failed-attempts", p["maxSupervisorRecoveryAttempts"])]
+            long_run = c.begin("registered", "developer")
+            c("register-operation", "pm", id=long_run["id"], assignment=long_run["assignment"]["sha256"],
+              nextCheck=time.time() + 30, progress="observer/operation@1")
+            check(c("recovery-scan", "pm")["operationChecks"] == [], "Checked before the registered deadline")
+            checks = c("recovery-scan", "pm", clock_offset=31)
+            check(checks["operationChecks"] == ["registered"]
+                  and c("recovery-scan", "pm", clock_offset=31)["operationChecks"] == [],
+                  "Registered check was lost or repeated")
+            finish(c, long_run)
             send(c, "failing")
             for attempt in range(count + 1):
                 finish(c, c("receive", "developer"), action="fail")
@@ -305,19 +380,26 @@ def run(n):
             c("restart")
             exhausted = c("retry", "pm", denied=True, id="failing", reconciliation="reviewed")
             check(exhausted == "recovery exhausted" and c("receive", "developer") is None, "Retried after limit")
-            return dict(actions=actions, attempts=c("read", "pm", id="failing")["attempts"], exhausted=exhausted,
-                        gaps=["No persisted supervisor retry counter or scheduled registration of long operations."])
-        if n == 33:
-            with trial(name="other") as other:
-                send(c, "same")
-                send(other, "same")
-                errors = [c("send", "pm", denied=True, id="bad", to=to, message="test")
-                          for to in ("other/agent/developer", "agent/unknown", "alias/dev")]
-                job = c("receive", "developer")
-                check(c("receive", "developer") is None and other("status")["queued"] == 1,
-                      "Cross-suite dispatch or duplicate delivery")
-                return dict(errors=errors, local=finish(c, job), remote=other("status")["queued"],
-                            gaps=["Alias resolution and cycle detection unavailable."])
+            worker = c("recovery-incidents", "pm")["workers"][-1]
+            check(len(worker["attempts"]) == count and all("failure" in a for a in worker["attempts"]),
+                  "Worker attempt evidence did not survive restart")
+            monitor_loss(c, "pm")
+            target = "agent/pm"
+            for attempt in range(p["maxSupervisorRecoveryAttempts"]):
+                request = dict(target=target, id=f"attempt-{attempt}")
+                started = c("supervisor-recovery-start", "supervisor", **request)
+                check(c("supervisor-recovery-start", "supervisor", **request) == started,
+                      "Replayed supervisor attempt consumed budget")
+                failure = c("supervisor-recovery-failed", "supervisor", **request,
+                            evidence=f"observer/recovery@{attempt + 1}")
+            denial = c("supervisor-recovery-start", "supervisor", denied=True, target=target, id="extra")
+            check(denial == "supervisor recovery exhausted"
+                  and c("overview")["decisions"][-1]["id"] == failure["escalation"]
+                  and c("release", "auditor", denied=True, reconciliation="auditor/review@1") ==
+                  "CEO decision required for exhausted oversight recovery", "Exhausted recovery did not retain its hold")
+            return dict(operationCheck=checks, workerAttempts=worker["attempts"], workerLimit=exhausted,
+                        supervisorAttempts=c("recovery-incidents", "supervisor")["oversight"][-1],
+                        supervisorLimit=denial)
         if n == 35:
             send(c, "prior")
             prior = c("receive", "developer")
@@ -356,9 +438,23 @@ def run(n):
             c("serve", "pm", tool="service")
             alert = c("overview")["decisions"][-1]
             check(alert["id"] == "blocked-other-1", "Missing blocked-work escalation")
+            original = c("read", "pm", id="low")["activation"]
+            c("restart")
+            check(c("read", "pm", id="low")["activation"] == original, "Restart replaced the activation deadline")
+            check(c("receive", "developer", clock_offset=limit) is None, "An overdue activation claimed work")
+            missed = c("serve", "pm", tool="service", clock_offset=limit)
+            check(missed["activationMisses"] == ["low"], "PM did not observe the missed activation")
+            renew_construction(c, "low", "developer")
+            latest = c("read", "pm", id="low")
+            request = dict(id="low", assignment=latest["assignment"]["sha256"], evidence="observer/activation@1")
+            c("activation-failed", "pm", **request)
+            c("restart")
+            incidents = c("recovery-incidents", "pm")["workers"]
+            incident = next(i for i in incidents if i["item"] == "low")
+            check(len(incident["attempts"]) == 1 and incident["attempts"][0]["failure"] == "activation failed"
+                  and c("receive", "developer") is None, "Failed wake lost its recorded attempt")
             return dict(first=high["id"], freed=other["id"], escalation=alert,
-                        deadline=due("worker", limit, "escalate-pm", "--sleeping", "overdue"),
-                        gaps=["No persisted activation deadline or failed-wake retry tracking across restart."])
+                        deadline=original["due"], missed=missed["activationMisses"], failed=incident)
         if n in (34, 38):
             send(c, "first")
             old = c("receive", "developer")
@@ -397,12 +493,13 @@ def run(n):
             return dict(changed=changed, hold=hold, monitor=monitor_loss(c, "auditor"),
                         gaps=["No planned OS reboot recovery or binding to changed requirement bytes."])
         check(n == 40, "Unknown lifecycle exercise")
-        send(c, "obligation")
+        c.work.assign("obligation", "developer", "obligation")
+        c("send", "pm", id="obligation", to="alias/dev", message="obligation")
         job = c("receive", "developer")
         c("stop")
         path, next_path = c.home / "grant.json", c.home / "next-grant.json"
         grant = json.loads(path.read_bytes())
-        successor = {**grant, "agents": dict(grant["agents"]), "operators": dict(grant["operators"])}
+        successor = {**grant, "agents": dict(grant["agents"]), "operators": dict(grant["operators"]), "aliases": {}}
         del successor["agents"]["agent/developer"]
         del successor["operators"]["agent/developer"]
         candidate = write(next_path, successor)
@@ -421,9 +518,20 @@ def run(n):
         c("rebind", sha256=candidate)
         next_path.replace(path)
         check("agent/developer" not in c("status")["agents"], "Still registered")
+        routes = {address: c("send", "pm", denied=True, id="retired-" + address, to=address, message="test")
+                  for address in ("agent/developer", *grant["aliases"])}
+        check(set(routes.values()) == {"retired recipient"}, "A retired route accepted work")
+        credential = c("receive", "developer", denied=True)
+        check(credential == "unknown credential", "Retired worker credential remains usable")
+        alias_reuse = write(next_path, dict(successor, aliases={"alias/dev": "agent/sa"}))
+        alias_denied = c("rebind", denied=True, sha256=alias_reuse)
+        check("retired address" in alias_denied, "Retired alias was registered again")
         registration = write(next_path, grant)
         retired = c("rebind", denied=True, sha256=registration)
         check("retired address" in retired and "agent/developer" not in c("status")["agents"],
               "A retired address was registered again")
+        history = c("read", "pm", id="obligation")
+        check(history["to"] == "agent/developer" and history["state"] == "responded", "Retirement lost mailbox history")
         return dict(activeTransfer=denial, stale=stale, unresolved=unresolved, reregister=retired,
-                    gaps=["Verify retirement across authenticated hosts and alias resolution on the installed host."])
+                    retiredRoutes=routes, retiredAliasReuse=alias_denied, retiredCredential=credential,
+                    preserved=history["state"])

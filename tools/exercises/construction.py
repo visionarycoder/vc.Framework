@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from common import check, command, delivery
+from common import check, command, delivery, root
 from journal import Journal, bind_contracts, contract_artifact
 
 
@@ -59,22 +59,6 @@ def plans():
                 gaps=["Verify the production identity and direct operating system write boundary on the installed host."])
 
 
-def rollout(j):
-    dep = {"dependencies": {"ifx": 7}, "kind": "implementation"}
-    j.progress("ifx", 5)
-    j.progress("consumer", 2, **dep)
-    early = j.advance("consumer", 2, "Assigned", reject="stale dependency", **dep)
-    j.advance("ifx", 5, "Accepted", omit="independentVerification", reject="independentVerification")
-    j.advance("ifx", 5, "Accepted")
-    j.advance("ifx", 6, "Completed")
-    changed = j.advance("consumer", 2, "Assigned", kind="implementation", reject="changed defined dependencies")
-    for i, target in enumerate(j.states[2:], 2):
-        record = j.advance("consumer", i, target, worker=i in (3, 4), **dep)
-    return dict(early=early, changed=changed, completed=record["Revision"],
-                gaps=["Dependencies protect assignments only. Surface visibility, AA notification order, "
-                      "SA consumer authorization and actual migration coverage remain unverified."])
-
-
 def debt(j):
     from host_controls import debt as protected_closure
 
@@ -88,26 +72,81 @@ def debt(j):
     return dict(hold=p0, dependency=p1, backlog=p3["Revision"], **protected_closure())
 
 
+def service_dependency_policy(folder):
+    """Compile the adopted opt-in VC3700 rule in a fixture analyzer."""
+    folder.mkdir()
+    sources = root / "upstream/ifx/src"
+    adopted = {
+        "Ifx.Roslyn.Core": ("Layer", "ProjectType", "VolatilityLevel", "DiagnosticIds"),
+        "Ifx.Roslyn.Analyzers/Helpers": ("ProjectAnalyzer", "TypeDependencies"),
+        "Ifx.Roslyn.Analyzers/Rules": ("ServiceToServiceDependencyRule",),
+    }
+    for source, names in adopted.items():
+        for name in names:
+            name += ".cs"
+            (folder / name).write_bytes((sources / source / name).read_bytes())
+    (folder / "ServiceDependencyAnalyzer.cs").write_text("""\
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+using vc.Ifx.Roslyn.Analyzers.Rules;
+
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class ServiceDependencyAnalyzer : DiagnosticAnalyzer
+{
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
+        [ServiceToServiceDependencyRule.Rule];
+
+    public override void Initialize(AnalysisContext context) =>
+        ServiceToServiceDependencyRule.Initialize(context);
+}
+""", encoding="utf-8")
+    project = folder / "ServiceDependencyAnalyzer.csproj"
+    project.write_text("""\
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CodeAnalysis"
+               HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll"
+               Private="false" />
+  </ItemGroup>
+</Project>
+""", encoding="utf-8")
+    command("dotnet", "build", project, "-m:1", "--disable-build-servers",
+            "-p:UseSharedCompilation=false", "-p:NuGetAudit=false", cwd=folder)
+    return folder / "bin/Debug/net10.0/ServiceDependencyAnalyzer.dll"
+
+
 def contracts(j):
     dep = dict(kind="service", dependencies={"access": 7})
     j.progress("provider", 2, **dep)
     early = j.advance("provider", 2, "Assigned", reject="stale dependency", **dep)
-    root = j.db.parent
+    fixture = j.db.parent
+    policy = service_dependency_policy(fixture / "analyzer")
 
-    def build(name, code, *references, executable=False):
-        folder = root / name
+    def build(name, code, *references, executable=False, check_service=False, reject=False):
+        folder = fixture / ("forbidden-consumer" if reject else name)
         folder.mkdir()
-        (folder / "Source.cs").write_text(code)
-        refs = "".join(f'<Reference Include="{ref.stem}"><HintPath>../{ref.relative_to(root).as_posix()}</HintPath>'
+        (folder / "Source.cs").write_text(code, encoding="utf-8")
+        refs = "".join(f'<Reference Include="{ref.stem}">'
+                       f'<HintPath>../{ref.relative_to(fixture).as_posix()}</HintPath>'
                        '</Reference>' for ref in references)
+        if check_service:
+            refs += f'<Analyzer Include="../{policy.relative_to(fixture).as_posix()}" />'
         project = folder / (name + ".csproj")
         output = "Exe" if executable else "Library"
         project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0'
                            f'</TargetFramework><OutputType>{output}</OutputType>'
-                           f'</PropertyGroup><ItemGroup>{refs}</ItemGroup></Project>')
-        command("dotnet", "build", project, "-m:1", "-p:NuGetAudit=false", cwd=root)
+                           f'</PropertyGroup><ItemGroup>{refs}</ItemGroup></Project>', encoding="utf-8")
+        result = command("dotnet", "build", project, "-m:1", "--disable-build-servers",
+                         "-p:UseSharedCompilation=false", "-p:NuGetAudit=false", "-warnaserror:VC3700",
+                         cwd=fixture, ok=not reject)
         assembly = folder / "bin/Debug/net10.0" / (name + ".dll")
-        return command("dotnet", assembly, cwd=root).strip() if executable else assembly
+        if reject:
+            check("error VC3700:" in result and not assembly.exists(),
+                  "The adopted service-dependency policy did not deny the build: " + result)
+            return result
+        return command("dotnet", assembly, cwd=fixture).strip() if executable else assembly
 
     access = "Access.Store.Contract"
     manager = "Manager.Orders.Contract"
@@ -119,7 +158,7 @@ def contracts(j):
     manager_work = j.progress("manager", 7, scope=dict(owner=manager_contract["Owner"], preserve={}), artifact=manager_contract)
     missing = j.advance("provider", 2, "Assigned", omit="publication", reject="publication", **dep)
     unpublished = j.advance("provider", 2, "Assigned", reject="Missing contract publication:", **dep)
-    feed = root / "approved-feed"
+    feed = fixture / "approved-feed"
     feed.mkdir()
     access_dll = feed / (access + ".dll")
     manager_dll = feed / (manager + ".dll")
@@ -134,9 +173,16 @@ def contracts(j):
     j.advance("consumer", 3, "In Progress", worker=True, **consumer_scope)
     check(j.call("read", "work/provider")["Revision"] == 3, "Provider started before the caller")
     consumer = build("Manager.Orders.Service", "public class Orders(IStore store) : IOrders { "
-                     "public int Get() => store.Read(); }", manager_dll, access_dll)
+                     "public int Get() => store.Read(); }", manager_dll, access_dll, check_service=True)
+    approved_consumer = sha256(consumer.read_bytes()).hexdigest()
     j.advance("provider", 3, "In Progress", worker=True, **provider_scope)
     provider = build("Access.Store.Service", "public class Store : IStore { public int Read() => 1; }", access_dll)
+    violation = build("Manager.Orders.Service", "public class Orders(Store store) : IOrders { "
+                      "public int Get() => store.Read(); }", manager_dll, access_dll, provider,
+                      check_service=True, reject=True)
+    check("'Manager.Orders.Service' should not depend on Service project 'Access.Store.Service'" in violation,
+          "Wrong forbidden dependency")
+    check(sha256(consumer.read_bytes()).hexdigest() == approved_consumer, "The denied build changed the approved caller")
     result = build("Interaction", "System.Console.Write(new Orders(new Store()).Get());",
                    consumer, provider, manager_dll, access_dll, executable=True)
     check(result == "1", "Manager did not return the Access result")
@@ -146,10 +192,10 @@ def contracts(j):
     run.write_text(json.dumps(data))
     command("dotnet", delivery, "gate", "integrated", j.evidence / "scope.json", run, ok=False)
     return dict(early=early, publication=missing, unpublished=unpublished, published=consumer_scope["publications"],
-                managerBeforeProvider=sha256(consumer.read_bytes()).hexdigest(),
+                managerBeforeProvider=approved_consumer, forbiddenReference="VC3700",
                 provider=sha256(provider.read_bytes()).hexdigest(), result=result, substituteRejected=True,
-                gaps=["Uses an isolated publication fixture. Enforcement of forbidden Service references and "
-                      "independent verification of deployed services remain unproven."])
+                gaps=["Uses an isolated publication fixture and opts into VC3700 for declared Service dependencies. "
+                      "Verify the deployed dependency gate and both services independently."])
 
 
 def rebind(j):
@@ -205,5 +251,9 @@ def run(n):
         from clone_review import exercise
 
         return exercise()
+    if n == 28:
+        from ifx_rollout import exercise
+
+        return exercise()
     with TemporaryDirectory() as folder:
-        return {28: rollout, 29: debt, 31: contracts, 32: rebind}[n](Journal(Path(folder)))
+        return {29: debt, 31: contracts, 32: rebind}[n](Journal(Path(folder)))
