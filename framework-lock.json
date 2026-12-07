@@ -3,7 +3,7 @@
   "repositories": {
     "governance": {
       "repository": "visionarycoder/vc.Governance",
-      "revision": "48f5ee46546a3bcc93b8ddfe1cbd03fcac830f20"
+      "revision": "cb435d2564fc2789865ca2fec2e74ac9bb4f849e"
     },
     "ifx": {
       "repository": "visionarycoder/vc.Ifx",
@@ -11,7 +11,7 @@
     },
     "agentic": {
       "repository": "visionarycoder/vc.Agentic",
-      "revision": "df76c930e7df42a42210d072a0c95ff7e807775c"
+      "revision": "a8a453628a84c79ce925603a54c2d04400c3d80a"
     }
   }
 }

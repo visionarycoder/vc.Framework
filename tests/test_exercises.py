@@ -12,10 +12,10 @@ DRIVER = ROOT / "tools/exercises/run.py"
 
 
 class Exercises(unittest.TestCase):
-    def invoke(self, *args, request=None, **environment):
+    def invoke(self, *args, request=None, timeout=90, **environment):
         env = {k: v for k, v in os.environ.items() if not k.startswith("VC_RUNTIME_")}
         return subprocess.run([sys.executable, DRIVER, *args], input=json.dumps(request),
-                              env={**env, **environment}, text=True, capture_output=True, timeout=90)
+                              env={**env, **environment}, text=True, capture_output=True, timeout=timeout)
 
     def request(self, key):
         guide = (ROOT / "upstream/governance/docs/ONBOARDING.md").read_text(encoding="utf-8")
@@ -115,6 +115,50 @@ class Exercises(unittest.TestCase):
         for action in ("acceptanceBytes", "changedBytes", "completionReplay", "promotionBytes", "promotionReplay"):
             with self.subTest(action=action):
                 self.assertIn("Release artifact bytes differ", effects["denied"][action])
+
+    def test_duplicate_scan_requires_current_independent_decisions(self):
+        result = self.invoke("--driver", request=self.request("Q27"), timeout=180)
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        trace = json.loads(result.stdout)
+        self.assertEqual((trace["id"], trace["state"]), ("Q27", "blocked"))
+        self.assertNotIn("decision", trace)
+        effects = trace["effects"]
+        self.assertEqual((effects["accepted"], effects["completed"]), (6, 7))
+        self.assertEqual(effects["components"], ["engine/transfers", "manager/orders"])
+        for field in ("candidates", "scans", "dismissals", "proposals", "decisions"):
+            with self.subTest(field=field):
+                self.assertEqual(len(set(effects[field])), 2)
+        self.assertNotEqual(effects["findings"]["independent"], effects["findings"]["shared"])
+        self.assertRegex(effects["deferred"], "^[0-9a-f]{64}$")
+        failures = dict(contributorScan="independent observer", functionalSubstitution="functional verification",
+                        corruptedScan="report is missing or changed", corruptedReview="report is missing or changed",
+                        wrongReviewer="suite-local IFX AA", wrongFinding="outside the independent scan",
+                        wrongDecisionMaker="requires SA", changedScope="affected proposal scope",
+                        staleScan="candidate bytes", staleDisposition="candidate bytes", staleDecision="candidate bytes",
+                        missingScan="current independent duplicate scan", substitutedScan="candidate",
+                        unreviewed="every independent duplicate finding", undecided="SA duplicate proposal decision",
+                        missingDebt="independent debt scan", openDebt="unresolved P1 debt")
+        for action, reason in failures.items():
+            with self.subTest(action=action):
+                self.assertIn(reason, effects["denied"][action])
+
+
+    def test_requested_gap_inventory(self):
+        with TemporaryDirectory() as temp:
+            output = Path(temp) / "observations"
+            env = {key: value for key, value in os.environ.items() if not key.startswith("VC_RUNTIME_")}
+            result = subprocess.run([sys.executable, DRIVER, "--output", output], env=env,
+                                    text=True, capture_output=True, timeout=960)
+            self.assertTrue((output / "summary.json").is_file(), result.stdout + result.stderr)
+            summary = json.loads((output / "summary.json").read_bytes())
+            self.assertEqual(set(summary), {f"Q{number:02d}" for number in range(1, 54)})
+            for case, status in summary.items():
+                trace = json.loads((output / (case + ".json")).read_bytes())
+                print("GAP " + json.dumps(dict(case=case, state=status["state"],
+                    gaps=trace.get("effects", {}).get("gaps", []), error=trace.get("error"))), flush=True)
+                if case in ("Q10", "Q26", "Q27", "Q28", "Q29"):
+                    print("TRACE " + json.dumps(trace), flush=True)
+            self.assertIn(result.returncode, (0, 2), result.stderr or result.stdout)
 
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:

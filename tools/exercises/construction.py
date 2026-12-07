@@ -59,36 +59,6 @@ def plans():
                 gaps=["Verify the production identity and direct operating system write boundary on the installed host."])
 
 
-def scan(j):
-    # Compare expression bodies, including two independent rules with identical arithmetic.
-    files = dict(Tax="value / 10", Discount="value / 10", Import="value.Trim()", Export="value.Trim()")
-    path = j.evidence / "change-set.lsi.json"
-    manifest = json.loads(path.read_bytes())
-    source = manifest["inputs"][0]
-    observation = manifest["verifications"][0]["evidence"][0]
-    scans = []
-    for revision in (1, 2):
-        groups = {}
-        for name, expression in files.items():
-            groups.setdefault(expression, []).append(name)
-        matches = [names for names in groups.values() if len(names) > 1]
-        digest = sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
-        scans.append(dict(candidate=digest, matches=matches))
-        source.update(revision=revision, sha256=digest)
-        fingerprint = f"{source['address']}@{revision}:{digest}\n"
-        manifest["checkpoint"]["fingerprint"] = "sha256:" + sha256(fingerprint.encode()).hexdigest()
-        if revision == 2:
-            path.write_text(json.dumps(manifest))
-            command("dotnet", delivery, "integrity", path, ok=False)
-        observation.update(revision=revision, sha256=digest)
-        path.write_text(json.dumps(manifest))
-        command("dotnet", delivery, "integrity", path)
-        files["Tax"] = "value / 11"
-    check(len(scans[0]["matches"]) == 2 and len(scans[1]["matches"]) == 1, "Wrong clone inventory")
-    return dict(scans=scans, staleEvidenceRejected=True, gaps=["LSI checks stale inputs. An independent suite "
-        "analyzer, IFX AA dismissal and proposal, and SA disposition remain unverified."])
-
-
 def rollout(j):
     dep = {"dependencies": {"ifx": 7}, "kind": "implementation"}
     j.progress("ifx", 5)
@@ -231,5 +201,9 @@ def rebind(j):
 def run(n):
     if n == 26:
         return plans()
+    if n == 27:
+        from clone_review import exercise
+
+        return exercise()
     with TemporaryDirectory() as folder:
-        return {27: scan, 28: rollout, 29: debt, 31: contracts, 32: rebind}[n](Journal(Path(folder)))
+        return {28: rollout, 29: debt, 31: contracts, 32: rebind}[n](Journal(Path(folder)))

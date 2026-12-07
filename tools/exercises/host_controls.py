@@ -14,11 +14,14 @@ def encoded(value):
 
 
 @contextmanager
-def construction():
+def construction(*, extra_workers=(), sources=None):
     principals = {"agent/developer": "developer", "agent/alias": "developer"}
-    with trial(extra_workers=("alias",), principals=principals, increments={"increment": ["orders"]}) as call:
+    with trial(extra_workers=("alias", *extra_workers), principals=principals,
+               increments={"increment": ["orders"]}) as call:
         seed(call, SOURCE, ORIGINAL)
         seed(call, TEST, ORIGINAL)
+        for name, content in (sources or {}).items():
+            seed(call, name, content)
         command("git", "init", "-q", cwd=call.suite)
         plan = call.work.stage_plan("orders", "developer", increment="increment",
                                     paths={SOURCE: dict(op="replace", sha256=digest(ORIGINAL))})
@@ -84,10 +87,12 @@ def source(n):
         return result
 
 
-def journal(call, job, stage, expected, candidate, verification=None, denied=False):
+def journal(call, job, stage, expected, candidate, verification=None, denied=False, duplicate_scan=None):
     item = job["id"]
     check(call.work.items[item]["revision"] == expected, "Unexpected starting journal revision")
     receipts = dict(candidate=candidate, **(verification or {}))
+    if duplicate_scan:
+        receipts["duplicateScan"] = duplicate_scan
     if stage in ("Accepted", "Completed") and verification:
         evidence = call.work.evidence / "change-set.lsi.json"
         if not evidence.exists():
@@ -101,32 +106,61 @@ def journal(call, job, stage, expected, candidate, verification=None, denied=Fal
     return result if denied else result["result"]
 
 
-def verified(call, item, *, failed=False):
-    test = dict(id="verify", candidate=item["reference"], worker="agent/test-developer",
-                command=[sys.executable, "-I", "-c", "raise SystemExit(1)" if failed else
-                         f"assert open({SOURCE!r}, encoding='utf-8').read() == {REPLACEMENT!r}"])
+def run_verification(call, item, key, argv, expected_exit=0):
+    test = dict(id=key, candidate=item["reference"], worker="agent/test-developer", command=argv)
     call("approve-verification-plan", "ta", **test)
-    call.queue("verify", "test-developer", "verify", kind="integration", verification=item["reference"])
-    call("verification-task", "observer", id="verify", denied=True)
+    call.queue(key, "test-developer", key, kind="integration", verification=item["reference"])
+    call("verification-task", "observer", id=key, denied=True)
     job = call.work.start("test-developer", call("receive", "test-developer"))
-    task = call("verification-task", "observer", id="verify")
+    task = call("verification-task", "observer", id=key)
     root = call.suite.parent
-    checkout = root / "independent-checkout"
+    checkout = root / (key + "-checkout")
     copytree(call.suite, checkout)
-    write(root / "test-task.json", task)
+    task_path = root / (key + "-task.json")
+    write(task_path, task)
     logs = call.home / "verification"
-    logs.mkdir()
+    logs.mkdir(exist_ok=True)
     result = json.loads(command(sys.executable, ag / "runtime/verify_candidate.py",
-                                 "--task", root / "test-task.json", "--checkout", checkout,
-                                 "--log", logs / "verify.log"))
-    check(result["exitCode"] == int(failed), "Unexpected independent test result")
+                                 "--task", task_path, "--checkout", checkout,
+                                 "--log", logs / (key + ".log")))
+    check(result["exitCode"] == expected_exit, "Unexpected independent test result")
     rejected = call("observe-verification", "test-developer", denied=True, **{**result, "exitCode": 0})
     check("observer" in rejected, "The test author acted as its independent observer")
     observed = call("observe-verification", "observer", **result)
-    call.work.advance("verify", "Ready for Review", receipts={"candidate": item["reference"]})
+    call.work.advance(key, "Ready for Review", receipts={"candidate": item["reference"]})
     call("ack", "test-developer", id=job["id"], lease=job["lease"],
          disposition="submitted", result=observed["resultSha256"])
+    return observed
+
+
+def verified(call, item, *, failed=False, source=SOURCE, content=REPLACEMENT):
+    script = "raise SystemExit(1)" if failed else f"assert open({source!r}, encoding='utf-8').read() == {content!r}"
+    observed = run_verification(call, item, "verify", [sys.executable, "-I", "-c", script], expected_exit=int(failed))
     return call("approve-verification", "ta", id="verify", resultSha256=observed["resultSha256"], denied=failed)
+
+
+def duplicate_run(call, item, key):
+    scanner = (ag / "runtime" / "scan_duplicates.py").resolve()
+    observed = run_verification(call, item, key, [sys.executable, str(scanner)])
+    return observed, call.home / "verification" / (key + ".log")
+
+
+def clear_scan(call, item):
+    key = "duplicate-scan"
+    _, log = duplicate_run(call, item, key)
+    check(not json.loads(log.read_bytes())["findings"], "Unexpected matches in the independent candidate scan")
+    return call("record-duplicate-scan", "observer", id=key)["reference"]
+
+
+def audit_debt(call, candidate, finding, priority, note):
+    folder = call.home / "debt"
+    folder.mkdir(exist_ok=True)
+    evidence = digest(note)
+    (folder / evidence).write_bytes(note.encode())
+    report = dict(candidate=candidate, findings={finding: dict(priority=priority, state="open", evidence=evidence)})
+    scan = digest(encoded(report))
+    (folder / (scan + ".json")).write_bytes(encoded(report).encode())
+    return call("audit-debt", "auditor", candidate=candidate, sha256=scan)["sha256"]
 
 
 def review(call, item):
@@ -140,8 +174,8 @@ def review(call, item):
              evidenceSha256=sha256, outcome="accepted")
 
 
-def candidate(call, job):
-    edit(call, job)
+def candidate(call, job, *, path=SOURCE, content=REPLACEMENT):
+    effect(call, job, "developer", path, content)
     item = call("freeze-candidate", "pm", id=job["id"])
     journal(call, job, "Ready for Review", 4, item["reference"])
     call("ack", "developer", id=job["id"], lease=job["lease"], disposition="submitted",
@@ -153,14 +187,15 @@ def verification(n):
     with construction() as (call, job):
         item = candidate(call, job)
         reference = item["reference"]
-        synthetic = journal(call, job, "Accepted", 5, reference, denied=True)
+        scan = clear_scan(call, item)
+        synthetic = journal(call, job, "Accepted", 5, reference, denied=True, duplicate_scan=scan)
         check("independent test" in synthetic, "An unverified receipt advanced work")
         decision = verified(call, item, failed=n == 7)
         if n == 7:
             check("failed independent verification" in decision, "The Test Architect approved a failing run")
             return dict(missingDispatch=synthetic, falsePassingSummaryRejected=decision)
         approvals = dict(independentVerification=decision["reference"], approvals=decision["approval"])
-        missing = journal(call, job, "Accepted", 5, reference, approvals, denied=True)
+        missing = journal(call, job, "Accepted", 5, reference, approvals, denied=True, duplicate_scan=scan)
         check("candidate review" in missing, "Missing independent review advanced work")
         review(call, item)
         stale = None
@@ -169,10 +204,10 @@ def verification(n):
             expected = "run log" if n == 8 else "candidate bytes"
             prior = artifact.read_bytes()
             artifact.write_bytes(b"changed")
-            stale = journal(call, job, "Accepted", 5, reference, approvals, denied=True)
+            stale = journal(call, job, "Accepted", 5, reference, approvals, denied=True, duplicate_scan=scan)
             check(expected in stale, "Changed candidate or evidence was accepted")
             artifact.write_bytes(prior)
-        record = journal(call, job, "Accepted", 5, reference, approvals)
+        record = journal(call, job, "Accepted", 5, reference, approvals, duplicate_scan=scan)
         check(record["Revision"] == 6, "The independently reviewed candidate failed to advance")
         return dict(missingDispatch=synthetic, missingReview=missing, changedDenied=stale, acceptedRevision=6,
                     gaps=["Exercise reviewer and observer identities on the installed host."])
@@ -182,20 +217,13 @@ def debt():
     with construction() as (call, job):
         item = candidate(call, job)
         reference = item["reference"]
+        duplicate_scan = clear_scan(call, item)
         decision = verified(call, item)
         review(call, item)
         approvals = dict(independentVerification=decision["reference"], approvals=decision["approval"])
-        journal(call, job, "Accepted", 5, reference, approvals)
-        journal(call, job, "Completed", 6, reference, approvals)
-        folder = call.home / "debt"
-        folder.mkdir()
-        note = "Fixture scan found redundant abstraction in Orders."
-        evidence = digest(note)
-        (folder / evidence).write_bytes(note.encode())
-        report = dict(candidate=reference, findings={"P2": dict(priority="P2", state="open", evidence=evidence)})
-        scan = digest(encoded(report))
-        (folder / (scan + ".json")).write_bytes(encoded(report).encode())
-        call("audit-debt", "auditor", candidate=reference, sha256=scan)
+        journal(call, job, "Accepted", 5, reference, approvals, duplicate_scan=duplicate_scan)
+        journal(call, job, "Completed", 6, reference, approvals, duplicate_scan=duplicate_scan)
+        scan = audit_debt(call, reference, "P2", "P2", "Fixture scan found redundant abstraction in Orders.")
         closure = dict(id="increment", candidate=reference, scanSha256=scan, **approvals)
         open_debt = call("request-increment-closure", "pm", denied=True, **closure)
         check("unresolved P2" in open_debt, "Open debt did not block closure")
