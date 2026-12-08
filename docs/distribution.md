@@ -12,30 +12,27 @@ Install the [smoke test prerequisites](smoke-testing.md). From the Framework roo
 ~~~powershell
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$repos = (Get-Content framework-lock.json -Raw | ConvertFrom-Json).repositories
-foreach ($item in $repos.PSObject.Properties) {
-    $path = "upstream/$($item.Name)"
-    git clone --no-checkout "https://github.com/$($item.Value.repository).git" $path
-    git -C $path checkout --detach $item.Value.revision
-}
+python tools/framework.py hydrate --checkouts upstream --json
 python tools/smoke.py --checkouts upstream
 python tests/test_exercises.py
 python tests/test_framework.py
 python tools/framework.py doctor --json
 ~~~
 
-The smoke command builds the pinned Ifx and Governance sources and supplies their assemblies to the Agentic delivery adapter. Normal .NET restore downloads third-party dependencies. Reuse an existing clean checkout only after verifying its revision.
+Hydration fetches the exact commits from the Framework release's lock into detached checkouts. Use a dedicated checkout directory and run the command from the suite's adopted Framework release. If the current suite lock differs from that release, hydration stops before fetching. It reuses clean checkouts at the requested commits. If one source is temporarily unavailable, retry the same command after access is restored. If a destination contains local changes, a different revision, or an unrelated directory, use a separate checkout directory.
+
+The smoke command builds the pinned Ifx and Governance sources and supplies their assemblies to the Agentic delivery adapter. Normal .NET restore downloads third-party dependencies.
 
 ## Governance Validator for developers
 
 The adopted Governance release packages the `vc-governance-validator` command as the `vc.Governance.Validator` .NET tool. Obtain the `governance-validator-tool` artifact from the successful CI run for the adopted Governance commit. Extract its package to a local feed. Create a tool manifest with `dotnet new tool-manifest` if the consuming repository needs one.
 
 ~~~powershell
-dotnet tool install vc.Governance.Validator --version 2.18.5 --add-source 'C:\Packages'
+dotnet tool install vc.Governance.Validator --version 2.18.7 --add-source 'C:\Packages'
 dotnet tool run vc-governance-validator -- --help
 ~~~
 
-The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/d9c4c1ac7a12150f59f92122db843df81265ac12/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
+The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/853c77c898e0268768717812838047bea3e9d7a3/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
 
 ## Protected deployment
 

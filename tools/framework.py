@@ -65,6 +65,56 @@ def manifest(data):
     return value
 
 
+def hydrate_git(folder, *args):
+    inherited_paths = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                       "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH", "GIT_SHALLOW_FILE")
+    env = {key: value for key, value in os.environ.items()
+           if key not in inherited_paths and not key.startswith("VC_RUNTIME_")}
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+    result = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, env=env)
+    require(result.returncode == 0, result.stderr.strip() or f"Git {args[0]} failed in {folder}")
+    return result.stdout.strip()
+
+
+def verify_hydrated_checkout(path, revision):
+    checkout_root = hydrate_git(path, "rev-parse", "--show-toplevel")
+    require(checkout_root and Path(checkout_root).resolve() == path, f"{path} is not a checkout root")
+    actual = hydrate_git(path, "rev-parse", "HEAD")
+    require(actual == revision, f"{path} is at {actual}; expected {revision}. Choose a new checkout directory.")
+    require(not hydrate_git(path, "status", "--porcelain", "--untracked-files=normal"),
+            f"{path} has local changes. Choose a new checkout directory.")
+
+
+def hydrate(checkouts, suite):
+    target = (ROOT / LOCK).read_bytes()
+    baseline = manifest(target)
+    suite_lock = file(suite, LOCK)
+    if suite_lock.exists():
+        require(manifest(suite_lock.read_bytes()) == baseline,
+                "Suite lock differs from this Framework release. Invoke the suite's adopted Framework release.")
+    checkouts.mkdir(parents=True, exist_ok=True)
+    sources = {}
+    for key, pin in baseline["repositories"].items():
+        path = file(checkouts, key)
+        expected = pin["revision"]
+        if path.exists():
+            require(path.is_dir(), f"{path} is not a checkout directory")
+            verify_hydrated_checkout(path, expected)
+        else:
+            with tempfile.TemporaryDirectory(prefix=f".{key}-", dir=checkouts) as temp:
+                staged = Path(temp) / "checkout"
+                staged.mkdir()
+                hydrate_git(staged, "init", "--quiet")
+                hydrate_git(staged, "remote", "add", "origin", f"https://github.com/{pin['repository']}.git")
+                hydrate_git(staged, "fetch", "--no-tags", "--depth=1", "origin", expected)
+                hydrate_git(staged, "checkout", "--quiet", "--detach", expected)
+                verify_hydrated_checkout(staged, expected)
+                require(not path.exists(), f"{path} appeared during checkout. Retry to verify it.")
+                staged.rename(path)
+        sources[key] = {"path": str(path), "revision": expected}
+    return {"lockSha256": digest(target), "checkouts": sources}
+
+
 def config(data):
     c = json.loads(data, object_pairs_hook=unique)
     require(set(c) == {"schemaVersion", "suiteId", "name", "technology"} and c["schemaVersion"] == 1
@@ -184,7 +234,8 @@ def adopt(args, root):
         for directory in (".agents", "docs/business/requirements", "docs/business/journeys", "docs/adr",
                           "docs/design/system", "docs/design/components", "docs/design/verification", "src", "tests"):
             file(root, directory).mkdir(parents=True, exist_ok=True)
-    return {"suiteId": c["suiteId"], "structure": "valid", "readiness": "unchecked",
+    return {"suiteId": c["suiteId"], "structure": "valid", "validationScope": "adoption-structure",
+            "designApproval": "unchecked", "readiness": "unchecked",
             "framework": revision(), "changes": changes}
 
 
@@ -247,7 +298,7 @@ def runtime(args, root):
 
 def main():
     parser = argparse.ArgumentParser(prog="vc framework", description=__doc__)
-    parser.add_argument("command", choices=("init", "doctor", "validate", "upgrade", "host", "provision", "serve", "ceo", "qualify", "smoke", *HOST))
+    parser.add_argument("command", choices=("init", "doctor", "validate", "hydrate", "upgrade", "host", "provision", "serve", "ceo", "qualify", "smoke", *HOST))
     parser.add_argument("action", nargs="?")
     parser.add_argument("--suite", type=Path, default=Path.cwd())
     parser.add_argument("--name")
@@ -276,6 +327,12 @@ def main():
                 result.update(adopt(args, root))
         elif command in ("init", "validate", "upgrade"):
             result = adopt(args, root)
+        elif command == "hydrate":
+            require(args.checkouts, "Hydrate requires --checkouts")
+            checkouts = args.checkouts.resolve()
+            require(not root.is_relative_to(checkouts) and not ROOT.resolve().is_relative_to(checkouts),
+                    "Choose a dedicated checkout directory")
+            result = hydrate(checkouts, root)
         elif command == "smoke":
             require(bool(args.checkouts) != bool(args.application), "Choose --checkouts or --application")
             if args.application:
