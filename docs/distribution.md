@@ -26,7 +26,7 @@ The smoke command builds the pinned Ifx and Governance sources and supplies thei
 
 ## Governance Validator for developers
 
-The adopted Governance release packages the `vc-governance-validator` command as the `vc.Governance.Validator` .NET tool. Obtain the `governance-validator-tool` artifact from the successful CI run for the adopted Governance commit. Extract its package to a local feed. Create a tool manifest with `dotnet new tool-manifest` if the consuming repository needs one.
+The adopted Governance release packages the `vc-governance-validator` command as the `vc.Governance.Validator` .NET tool. Obtain the `governance-validator-tool` artifact from the successful CI run for the adopted Governance commit. Extract its package to a local feed. Create a tool manifest with `dotnet new tool-manifest` if the consuming repository needs one. This example uses the Governance tool version declared at the commit in this Framework baseline. For another adopted baseline, use the tool version declared at its Governance pin.
 
 ~~~powershell
 dotnet tool install vc.Governance.Validator --version 2.18.8 --add-source 'C:\Packages'
