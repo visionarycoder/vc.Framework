@@ -213,7 +213,10 @@ def work(n, j):
         result["recovered"] = dict(request=recovered["RequestId"], revision=recovered["Revision"],
                                    sha256=recovered["Sha256"], receiptRelayStopped=True)
     if n == 22:
-        result["gaps"] = ["Verify a durable pre-commit request queue and recovery while a mutation is in progress on the installed Scribe."]
+        from scribe_intake import hosted_intake
+
+        result["hostedIntake"] = hosted_intake()
+        result["gaps"] = ["Verify recovery from interruption inside the writer transaction on the installed Scribe."]
     if n in (19, 20, 51):
         result["projection"] = status(n, current)
     if n == 51:
@@ -341,7 +344,8 @@ def portable(n, home):
             check(plan["proposals"] == [C, D] and len(plan["events"]) == 1, "Proposal loss")
             errors = []
             for fail, expected in (("fork", "fork"), ("tamper", "Immutable"), ("stale", "Checkpoint"),
-                                   ("private", "Forbidden tracked")):
+                                   ("private", "Forbidden tracked"),
+                                   ("identity", "changed its bound identity")):
                 if fail == "fork":
                     f.event(B)
                 elif fail == "tamper":
@@ -349,6 +353,9 @@ def portable(n, home):
                 elif fail == "stale":
                     f.write("checkpoints/" + B + ".json", checkpointId=B, artifactRefs=[],
                             heads=[dict(address="agent/sa", eventId=A, sequence=1, sha256="0"*64)])
+                elif fail == "identity":
+                    f.write("agents/sa/manifest.json", address="agent/sa", role="sa",
+                            authorityRef="unapproved-grant@1", status="registered")
                 else:
                     private = first / ".agentic/local/runtime.db"
                     private.parent.mkdir()
@@ -363,7 +370,7 @@ def portable(n, home):
                 # Restore only this newly created disposable fixture between negative cases.
                 f.git("restore", "--source", base, "--staged", "--worktree", ".")
             return dict(revision=base, preserved=plan["proposals"], rejected=errors,
-                        gaps=["Portable checker validates structure only. Owner disposition and authority unresolved."])
+                        gaps=["Authenticated owning-authority dispositions for portable proposals remain unverified."])
 
         artifact = f.repo / "design.md"
         ref = dict(address="artifact/design", revision="design@1", sha256=sha256(b"design").hexdigest())
@@ -371,9 +378,13 @@ def portable(n, home):
         missing = inspect(f.repo, "orders", f.commit(), f.base)
         check(not artifact.exists() and len(missing["events"]) == 1, "Unexpected artifact")
         artifact.write_bytes(b"design")
+        f.event(B, address="agent/pm", causes=(A,))
+        final = f.event(C, sequence=2, previous=original)
         fresh = home / "new-host"
         revision = f.commit()
-        command("git", "clone", "--quiet", "--no-local", f.repo, fresh)
+        bundle = home / "approved-records.bundle"
+        command("git", "bundle", "create", bundle, "--all", cwd=f.repo)
+        command("git", "clone", "--quiet", bundle, fresh)
         plan = inspect(fresh, "orders", revision, f.base)
         check(digest(fresh / "design.md") == ref["sha256"], "Changed artifact on restore")
         path, db = home / "plan.json", home / "projection.db"
@@ -390,11 +401,39 @@ def portable(n, home):
         command(*restore, artifacts, ok=False)
         check(not db.exists(), "Restore accepted a changed artifact")
         recovered.write_bytes((fresh / "design.md").read_bytes())
-        command(*restore, artifacts)
+        def restore_from(payload):
+            path.write_bytes(json.dumps(payload).encode())
+            return ["dotnet", delivery, "restore-portable", db, path, "orders", revision, digest(path), artifacts]
+
+        first, dependent, last = plan["events"]
+        check([event["eventId"] for event in plan["events"]] == [A, B, C], "Unexpected replay order")
+        late_bad_digest = {**last, "sha256": "0" * 64}
+        wrong_link_event = json.loads(last["content"])
+        wrong_link_event["previousDigest"] = "0" * 64
+        wrong_link_bytes = json.dumps(wrong_link_event, sort_keys=True) + "\n"
+        wrong_link = {**last, "content": wrong_link_bytes, "sha256": sha256(wrong_link_bytes.encode()).hexdigest()}
+        replay_denials = {}
+        for name, events, reason in (
+            ("late-digest", [first, dependent, late_bad_digest], "differs from validated plan"),
+            ("causal-order", [dependent, first, last], "invalid predecessor, causal order or duplicate ID"),
+            ("predecessor", [first, dependent, wrong_link], "invalid predecessor, causal order or duplicate ID"),
+        ):
+            result = subprocess.run(restore_from({**plan, "events": events}), capture_output=True, text=True, timeout=30)
+            check(result.returncode == 1 and reason in result.stderr and not db.exists()
+                  and not list(home.glob(".portable-projection-*")),
+                  f"Invalid replay exposed a partial projection ({name}): {result.stderr}")
+            replay_denials[name] = reason
+
+        replay = restore_from(plan)
+        command(*replay)
+        projection_digest = digest(db)
+        command(*replay, ok=False)
+        check(digest(db) == projection_digest and not list(home.glob(".portable-projection-*")),
+              "Repeated restore replaced the published projection")
         row = json.loads(command("dotnet", delivery, "read", db, "agent/sa"))
-        check(row["Sha256"] == original and row["Revision"] == 1, "Projection differs from Git")
+        check(row["Sha256"] == final and row["Revision"] == 2, "Projection differs from Git")
         history = json.loads(command("dotnet", delivery, "history", db, "agent/sa"))
-        check(len(history) == 1 and history[0]["Sha256"] == original, "Portable history unavailable")
+        check([event["Sha256"] for event in history] == [original, final], "Portable history unavailable")
         denied = []
         for action, arguments in (("init", ["orders", "decision/launch@1"]),
                                   ("activate", ["orders", "decision/launch@1", "0"])):
@@ -403,8 +442,9 @@ def portable(n, home):
             check(result.returncode == 1 and "Restored portable projection is read-only" in result.stderr,
                   f"Projection escaped isolation through {action}: {result.stderr}")
             denied.append(action)
-        return dict(replayed=original, revision=revision, missingArtifactRejected=True,
-                    changedArtifactRejected=True, missingAtRevision=missing["revision"], deniedActivation=denied,
+        return dict(replayed=final, revision=revision, missingArtifactRejected=True,
+                    changedArtifactRejected=True, missingAtRevision=missing["revision"], deniedReplay=replay_denials,
+                    deniedActivation=denied,
                     gaps=["Former-host revocation, pending-effect reconciliation and disconnected authority unproven."])
     finally:
         f.doCleanups()
