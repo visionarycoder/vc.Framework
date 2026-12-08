@@ -132,10 +132,18 @@ def registry(folder, n):
     return result
 
 
+def age_auditor(home, deadline):
+    # Advance only the recorded auditor silence in this disposable database.
+    with sqlite3.connect(home / "runtime.db") as db:
+        db.execute("UPDATE heartbeats SET stamp=? WHERE actor=?",
+                   (time.monotonic() - deadline - 1, "agent/auditor"))
+    db.close()
+
+
 def independent_supervision():
     from lifecycle import policy, trial
 
-    with trial() as call:
+    with trial(maintain_oversight=False) as call:
         path = "src/held.py"
         (call.suite / path).parent.mkdir()
         plan = call.work.stage_plan("active", "developer", paths={path: dict(op="create", sha256=None)})
@@ -146,11 +154,7 @@ def independent_supervision():
         wrong_actor = call("tick", "pm", denied=True)
         recovery = json.loads(policy.read_bytes())
         deadline = recovery["auditorHeartbeatSeconds"] * recovery["missedHeartbeatThreshold"]
-        # Advance only the recorded auditor silence in this disposable database.
-        with sqlite3.connect(call.home / "runtime.db") as db:
-            db.execute("UPDATE heartbeats SET stamp=? WHERE actor=?",
-                       (time.monotonic() - deadline - 1, "agent/auditor"))
-        db.close()
+        age_auditor(call.home, deadline)
         call("tick", "supervisor", lose_reply=True)
         interrupted = call("overview")
         incident, = call("recovery-incidents", "supervisor")["oversight"]
@@ -171,6 +175,54 @@ def independent_supervision():
               "CEO escalation response bypassed the oversight hold")
         return dict(incident=incident, escalation=observed["decisions"][0], hold=interrupted["hold"],
                     staleEffect=held_write, audit=call("audit", "auditor"))
+
+
+def missing_monitors():
+    from lifecycle import policy, trial
+
+    adopted = json.loads(policy.read_bytes())
+    deadline = adopted["auditorHeartbeatSeconds"] * adopted["missedHeartbeatThreshold"]
+    with trial(maintain_oversight=False) as call:
+        path = "src/staged.py"
+        (call.suite / path).parent.mkdir()
+        plan = call.work.stage_plan("staged", "developer", paths={path: dict(op="create", sha256=None)})
+        job = call.begin("staged", "developer", construction=plan)
+        effect = dict(id="staged-effect", assignment=job["id"], lease=job["lease"], path=path, content="answer = 42\n")
+        check(call("prepare-write", "developer", **effect)["state"] == "prepared", "Failed to stage the test effect")
+        call("pulse", "auditor")
+        age_auditor(call.home, deadline)
+
+        # Neither independent process is run between the stale clock and these requests.
+        stale_effect = call("apply-write", "developer", denied=True, **effect)
+        stale_dispatch = call("send", "pm", denied=True, id="late", to="agent/developer", message="Late")
+        held = call("overview")
+        incident, = call("recovery-incidents", "auditor")["oversight"]
+        check(stale_effect == "auditor coverage expired, reconcile oversight" and stale_dispatch == "audit hold"
+              and held["state"] == "paused" and held["blocked"] == 1 and held["queued"] == 0
+              and held["hold"] == {"missing": ["agent/auditor"], "coverageExpired": True}
+              and not held["decisions"] and incident["coverageExpired"] and not (call.suite / path).exists(),
+              "The host used expired auditor authority without a supervisor tick")
+
+        cleanup = call.work.advance("staged", "Blocked")
+        check(cleanup["result"]["Revision"] == 5 and not (call.suite / path).exists(),
+              "Staged cleanup failed during audit hold")
+        false_release = call("release", "auditor", denied=True)
+        first = call("serve", "supervisor", tool="service")
+        repeated = call("serve", "supervisor", tool="service")
+        decision, = call("overview")["decisions"]
+        check(false_release == "provide independent oversight reconciliation" and first["alerts"] == ["agent/auditor"]
+              and repeated["alerts"] == [] and decision["actor"] == "agent/supervisor",
+              "Restored supervisors duplicated the alert or reconciliation was bypassed")
+        call("release", "auditor", reconciliation="audit/independent-coverage@1")
+        call("resume")
+        call("pulse", "auditor")
+        reconciled, = call("recovery-incidents", "auditor")["oversight"]
+        age_auditor(call.home, deadline)
+        late_pulse = call("pulse", "auditor", denied=True)
+        check(late_pulse == stale_effect and call("status")["state"] == "paused",
+              "An expired auditor pulse renewed oversight without reconciliation")
+        return dict(expiredWrite=stale_effect, expiredDispatch=stale_dispatch, hold=held["hold"],
+                    reconciled=reconciled, latePulse=late_pulse, escalation=decision, audit=call("audit", "auditor"))
 
 
 def temporary_document_ownership():
@@ -477,6 +529,7 @@ def run(n):
         folder = Path(tmp).resolve()
         if n == 41:
             return dict(**registry(folder, n), monitoring=independent_supervision(),
+                        expiredCoverage=missing_monitors(),
                         gaps=["Observe continuously deployed supervisor and auditor processes and CEO alert delivery on the installed host."])
         if n == 16:
             return dict(**registry(folder, n), ownerLease=temporary_document_ownership(),

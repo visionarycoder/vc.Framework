@@ -23,7 +23,8 @@ recovery = ag / ".agents/skills/harness-qualification/scripts/recovery.py"
 
 
 @contextmanager
-def trial(documents=None, start=True, gate="planned", name="orders", ontology=True, extra_workers=(), **options):
+def trial(documents=None, start=True, gate="planned", name="orders", ontology=True, extra_workers=(), *,
+          maintain_oversight=True, **options):
     """Each operation authenticates in a new process against one temporary host."""
     f = HarnessQualificationTests()
     f.setUp()
@@ -66,8 +67,16 @@ def trial(documents=None, start=True, gate="planned", name="orders", ontology=Tr
         f.source.update(suite=name, governanceRevision="fixture", harnessRevision="fixture",
                         onboardingSha256=digest(gov / "docs/ONBOARDING.md"), policySha256=digest(policy))
         write(f.baseline, f.source)
+        auditor_interval = json.loads(policy.read_bytes())["auditorHeartbeatSeconds"]
+        next_auditor_pulse = None
 
         def call(action, role="ceo", denied=False, tool="host", lose_reply=False, clock_offset=0, **payload):
+            nonlocal next_auditor_pulse
+            if (maintain_oversight and next_auditor_pulse is not None and time.monotonic() >= next_auditor_pulse
+                    and action not in ("status", "pulse", "tick", "serve", "pause", "stop", "hold", "release")):
+                next_auditor_pulse = time.monotonic() + auditor_interval
+                if call("status", "auditor")["state"] == "running":
+                    call("pulse", "auditor")
             script = ag / "runtime" / (tool + ".py")
             args = [sys.executable, "-E", "-s", script, action, "--suite", suite]
             if clock_offset:
@@ -96,6 +105,8 @@ with patch("time.time", return_value=time.time() + offset):
                                   stdout=subprocess.DEVNULL if lose_reply else subprocess.PIPE)
             check(proc.returncode == int(denied) and not proc.stderr,
                   f"{action} unexpected exit {proc.returncode}: {proc.stdout} {proc.stderr}")
+            if not denied and action in ("start", "restart", "resume"):
+                next_auditor_pulse = time.monotonic() + auditor_interval
             if lose_reply:
                 return None
             value = json.loads(proc.stdout)
