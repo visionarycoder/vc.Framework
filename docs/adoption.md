@@ -1,7 +1,7 @@
 ---
 title: Adopt vc.Framework in an application suite
 tags: [framework, adoption]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # Adopt the framework in an application suite
@@ -28,6 +28,10 @@ Start with the [distribution](distribution.md) and [command guide](operations.md
 | `docs/adr/` | Architectural decisions and technical decisions linked from affected designs |
 
 Use the suite's approved layout if it already has one. Portable runtime records reference architectural artifacts by address, revision, and digest. Keep operational SQLite databases and private runtime context on the authorized host.
+
+## Materialize adopted sources
+
+Use `vc framework hydrate --suite-lock --suite PATH --checkouts PATH` when the working machine lacks the revisions in the suite's `framework-lock.json`. This reads and validates the existing lock and fetches its exact commits into a dedicated directory. Clean matching checkouts can be reused. Use a separate directory for dirty or mismatched checkouts. Hydration prepares source for inspection and does not change the suite baseline or satisfy approval or readiness checks.
 
 ## Author documents
 

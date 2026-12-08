@@ -86,11 +86,13 @@ def verify_hydrated_checkout(path, revision):
             f"{path} has local changes. Choose a new checkout directory.")
 
 
-def hydrate(checkouts, suite):
-    target = (ROOT / LOCK).read_bytes()
-    baseline = manifest(target)
+def hydrate(checkouts, suite, *, use_suite_lock=False):
     suite_lock = file(suite, LOCK)
-    if suite_lock.exists():
+    if use_suite_lock:
+        require(suite_lock.is_file(), f"Missing suite lock: {suite_lock}")
+    target = (suite_lock if use_suite_lock else ROOT / LOCK).read_bytes()
+    baseline = manifest(target)
+    if not use_suite_lock and suite_lock.exists():
         require(manifest(suite_lock.read_bytes()) == baseline,
                 "Suite lock differs from this Framework release. Invoke the suite's adopted Framework release.")
     checkouts.mkdir(parents=True, exist_ok=True)
@@ -318,6 +320,7 @@ def main():
     parser.add_argument("--role", choices=("pm", "auditor", "supervisor"), help="Authenticated service role")
     parser.add_argument("--once", action="store_true", help="Run a single service cycle")
     parser.add_argument("--checkouts", type=Path)
+    parser.add_argument("--suite-lock", action="store_true", help="Hydrate using the adopted suite lock")
     parser.add_argument("--application", type=Path, help="Explicit executable for a disposable application smoke test")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--json", action="store_true")
@@ -330,6 +333,7 @@ def main():
         require(sys.version_info >= (3, 10), "Requires Python 3.10+")
         require(not args.action or command in ("host", "ceo", "qualify"), "Unexpected action")
         require(not args.apply or command == "upgrade", "--apply requires upgrade")
+        require(not args.suite_lock or command == "hydrate", "--suite-lock requires hydrate")
         require(not (args.role or args.once) or command == "serve", "Service options require serve")
         if command == "doctor":
             result = {x: shutil.which(x) for x in ("git", "dotnet", "pwsh")}
@@ -344,7 +348,7 @@ def main():
             checkouts = args.checkouts.resolve()
             require(not root.is_relative_to(checkouts) and not ROOT.resolve().is_relative_to(checkouts),
                     "Choose a dedicated checkout directory")
-            result = hydrate(checkouts, root)
+            result = hydrate(checkouts, root, use_suite_lock=args.suite_lock)
         elif command == "smoke":
             require(bool(args.checkouts) != bool(args.application), "Choose --checkouts or --application")
             if args.application:

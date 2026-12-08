@@ -157,20 +157,23 @@ class Adoption(unittest.TestCase):
         native_git = cli.hydrate_git
         available = {urls["governance"], urls["agentic"]}
         fetched = []
+        expected_revisions = dict.fromkeys(urls.values(), pinned)
 
         def local_git(folder, *args):
             if args[0] != "fetch":
                 return native_git(folder, *args)
-            self.assertEqual(args, ("fetch", "--no-tags", "--depth=1", "origin", pinned))
             origin = native_git(folder, "remote", "get-url", "origin")
+            self.assertEqual(args, ("fetch", "--no-tags", "--depth=1", "origin", expected_revisions[origin]))
             if origin not in available:
                 raise ValueError(f"Unavailable fixture remote: {origin}")
             fetched.append(origin)
             return native_git(folder, "bundle", "unbundle", bundle)
 
-        def hydrate(*, ok=True):
+        def hydrate(*, ok=True, use_suite_lock=False, destination=checkouts):
             output = StringIO()
-            args = ["vc", "hydrate", "--suite", str(self.suite), "--checkouts", str(checkouts), "--json"]
+            args = ["vc", "hydrate", "--suite", str(self.suite), "--checkouts", str(destination), "--json"]
+            if use_suite_lock:
+                args.append("--suite-lock")
             with patch.object(sys, "argv", args), patch.object(cli, "ROOT", workspace), \
                     patch.object(cli, "hydrate_git", side_effect=local_git), redirect_stdout(output):
                 code = cli.main()
@@ -199,6 +202,9 @@ class Adoption(unittest.TestCase):
         self.assertIn(f"expected {pinned}", hydrate(ok=False)["error"])
         self.assertEqual(git(governance, "rev-parse", "HEAD"), tip)
         self.assertEqual(snapshot(self.suite), {})
+        adopted_checkouts = workspace / "adopted"
+        self.assertIn("Missing suite lock", hydrate(ok=False, use_suite_lock=True, destination=adopted_checkouts)["error"])
+        self.assertFalse(adopted_checkouts.exists())
         suite_lock = self.suite / "framework-lock.json"
         lock["repositories"]["governance"]["revision"] = tip
         suite_lock.write_text(json.dumps(lock), encoding="utf-8")
@@ -206,6 +212,19 @@ class Adoption(unittest.TestCase):
         self.assertIn("Suite lock differs from this Framework release", hydrate(ok=False)["error"])
         self.assertEqual(snapshot(self.suite), before)
         self.assertEqual(fetched, list(urls.values()))
+        expected_revisions[urls["governance"]] = tip
+        observed = hydrate(use_suite_lock=True, destination=adopted_checkouts)
+        self.assertEqual(observed["lockSha256"], sha256(suite_lock.read_bytes()).hexdigest())
+        for key, url in urls.items():
+            self.assertEqual(git(adopted_checkouts / key, "rev-parse", "HEAD"), expected_revisions[url])
+        self.assertEqual(snapshot(self.suite), before)
+
+        lock["repositories"]["governance"]["repository"] = "example/redirect"
+        suite_lock.write_text(json.dumps(lock), encoding="utf-8")
+        rejected = workspace / "rejected"
+        self.assertIn("Invalid governance pin", hydrate(ok=False, use_suite_lock=True, destination=rejected)["error"])
+        self.assertFalse(rejected.exists())
+        self.assertEqual(fetched, list(urls.values()) * 2)
 
     @unittest.skipUnless(TOOL or (ROOT / "upstream/agentic").is_dir(), "Requires the pinned runtime")
     def test_installed_host(self):
