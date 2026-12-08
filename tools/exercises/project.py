@@ -218,11 +218,29 @@ def missing_monitors():
         call("pulse", "auditor")
         reconciled, = call("recovery-incidents", "auditor")["oversight"]
         age_auditor(call.home, deadline)
+        paused = call("pause")
+        paused_resume = call("resume", denied=True)
+        check(paused["state"] == "paused" and paused_resume == "audit hold",
+              "Pausing the host cleared an already expired coverage window")
+        call("release", "auditor", reconciliation="audit/reconciled-before-resume@1")
+        call("resume")
+        age_auditor(call.home, deadline)
+        stopped = call("stop")
+        stopped_alert = call("serve", "supervisor", tool="service")
+        stopped_start = call("start", denied=True)
+        check(stopped["state"] == stopped_alert["state"] == "stopped" and stopped_alert["alerts"] == ["agent/auditor"]
+              and not call("serve", "supervisor", tool="service")["alerts"] and stopped_start == "audit hold",
+              "Stopping lost the coverage hold, duplicated the alert or changed the reported state")
+        call("release", "auditor", reconciliation="audit/reconciled-before-start@1")
+        call("start")
+        age_auditor(call.home, deadline)
         late_pulse = call("pulse", "auditor", denied=True)
         check(late_pulse == stale_effect and call("status")["state"] == "paused",
               "An expired auditor pulse renewed oversight without reconciliation")
         return dict(expiredWrite=stale_effect, expiredDispatch=stale_dispatch, hold=held["hold"],
-                    reconciled=reconciled, latePulse=late_pulse, escalation=decision, audit=call("audit", "auditor"))
+                    reconciled=reconciled, pausedResume=paused_resume, latePulse=late_pulse,
+                    stoppedStart=stopped_start, stoppedAlert=stopped_alert, escalation=decision,
+                    audit=call("audit", "auditor"))
 
 
 def temporary_document_ownership():
