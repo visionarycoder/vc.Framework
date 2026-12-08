@@ -116,6 +116,13 @@ def run_ownership_review():
         "ShipmentAccepted.Shipment has type ShipmentReference. "
         "Manager.Billing consumes the published shipment event through the approved bus and owns its internal "
         "invoice settlement. IFX supplies the domain-neutral message transport.\n\n"
+        "## Component interactions\n\n"
+        "```mermaid\n"
+        "flowchart TD\n"
+        '    Dispatch["Client.Dispatch"] -->|SubmitShipment| Shipments["Manager.Shipments"]\n'
+        '    Shipments -->|Publish ShipmentAccepted| Bus["Approved message bus"]\n'
+        '    Bus -->|Deliver ShipmentAccepted| Billing["Manager.Billing"]\n'
+        "```\n\n"
         "## Boundary type inventory\n\n"
         "- SubmitShipment is owned by Manager.Shipments in Manager.Shipments.Contract and consumed by Client.Dispatch.\n"
         "- ShipmentAccepted is owned by Manager.Shipments in Manager.Shipments.Contract and consumed by Manager.Billing.\n"

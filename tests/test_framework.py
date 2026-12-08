@@ -53,7 +53,19 @@ class Adoption(unittest.TestCase):
         for name in ("framework.json", "AGENTS.md", "docs/plan/status.md",
                      "docs/business/intake.json", ".gitignore", ".github/workflows/framework.yml"):
             self.assertTrue((self.suite / name).stat().st_size, name)
-        self.assertEqual(json.loads(self.lock.read_bytes()), json.loads((ROOT / self.lock.name).read_bytes()))
+        adopted = json.loads(self.lock.read_bytes())
+        self.assertEqual(adopted, json.loads((ROOT / self.lock.name).read_bytes()))
+        for name in ("AGENTS.md", "docs/design/README.md", "docs/plan/status.md", "docs/business/ontology.md"):
+            front_matter = (self.suite / name).read_text(encoding="utf-8").split("---\n", 2)[1]
+            self.assertRegex(front_matter, r"(?m)^last_updated: \d{4}-\d{2}-\d{2}$")
+        governance = adopted["repositories"]["governance"]["revision"]
+        suite_entry = (self.suite / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn(f"/blob/{governance}/docs/", suite_entry)
+        self.assertIn("documentation-standards.md#markdown-and-front-matter", suite_entry)
+        design_index = (self.suite / "docs/design/README.md").read_text(encoding="utf-8")
+        self.assertIn(f"/blob/{governance}/docs/", design_index)
+        self.assertIn("system-design.md#diagramming", design_index)
+        self.assertIn("documentation-standards.md#activity-diagrams", design_index)
         before = snapshot(self.suite)
         (self.suite / "docs/design/README.md").unlink()
         self.invoke("validate", ok=False)
