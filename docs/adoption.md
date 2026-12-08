@@ -1,7 +1,7 @@
 ---
 title: Adopt vc.Framework in an application suite
 tags: [framework, adoption]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # Adopt the framework in an application suite
@@ -29,6 +29,10 @@ Start with the [distribution](distribution.md) and [command guide](operations.md
 
 Use the suite's approved layout if it already has one. Portable runtime records reference architectural artifacts by address, revision, and digest. Keep operational SQLite databases and private runtime context on the authorized host.
 
+## Materialize adopted sources
+
+Use `vc framework hydrate --suite-lock --suite PATH --checkouts PATH` when the working machine lacks the revisions in the suite's `framework-lock.json`. This reads and validates the existing lock and fetches its exact commits into a dedicated directory outside the suite. Clean matching checkouts can be reused. Use a separate directory for dirty or mismatched checkouts. Hydration prepares source for inspection and does not change the suite baseline or satisfy approval or readiness checks.
+
 ## Author documents
 
 Use Obsidian-style Markdown. After a content edit, update the document's front matter using its repository's metadata schema. Preserve stable artifact addresses and ownership unless an approved change updates them. Use portable links relative to the containing document where GitHub navigation or repository checks consume them. Route authorized suite document updates through the Scribe and follow the [adopted Markdown standard](https://github.com/visionarycoder/vc.Governance/blob/a829ee54302d03bb7495b6aafa99f0e5ea6ceddf/docs/implementation-standards/verification-and-delivery/documentation-standards.md#markdown-and-front-matter).
@@ -42,7 +46,7 @@ The suite baseline pins the source revision of the upstream `vc.Ifx` library. Re
 
 ## Change the baseline
 
-After a change merges in vc.Governance, vc.Ifx, or vc.Agentic, refresh [framework-lock.json](../framework-lock.json) to the latest merged `main` revisions of all three repositories. Record exact commit SHAs, refresh the baseline versions in the [README](../README.md), and update any links that identify the current baseline. Run the [framework smoke test](smoke-testing.md) against the complete candidate lock before merging the update.
+For a Framework baseline refresh, update [framework-lock.json](../framework-lock.json) to the latest merged `main` revisions of vc.Governance, vc.Ifx, and vc.Agentic. Record exact commit SHAs, refresh the baseline versions in the [README](../README.md), and update any links that identify the current baseline. Run the [framework smoke test](smoke-testing.md) against the complete candidate lock before merging the update. When an upstream development-version change preserves the baseline, continue to use the versions declared at the existing pins.
 
 Each consuming suite decides when to adopt the verified baseline. Follow its approved [upgrade procedure](operations.md#upgrade-a-suite) to update the suite lock and Framework workflow revision together, preserve the rollback record, and requalify the changed runtime baseline before dispatch.
 

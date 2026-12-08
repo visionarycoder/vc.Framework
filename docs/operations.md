@@ -1,7 +1,7 @@
 ---
 title: Suite commands and evidence
 tags: [framework, adoption]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # Suite commands and evidence
@@ -42,6 +42,7 @@ Use the [source build guide](distribution.md) for protected paths. Set `VC_RUNTI
 | `smoke --checkouts PATH` | Build and exercise the pinned repositories. |
 | `smoke --application PATH` | Run an explicitly selected trusted smoke executable with the suite as working directory in a disposable test environment. Use a clean account without production credentials. |
 | `hydrate --checkouts PATH` | Materialize the release's exact upstream commits in a dedicated directory. Reuse clean matching checkouts. |
+| `hydrate --suite-lock --suite PATH --checkouts PATH` | Fetch the exact upstream commits from the suite's adopted lock into a dedicated directory outside the suite. Preserve the suite and its lock. |
 | `upgrade` | Preview a candidate baseline without changing the suite. |
 
 Exit 0 indicates command success. Invalid requests or failed checks return nonzero. Use `--json` for compact results. Invocation syntax errors go to standard error. Starting the host changes its lifecycle state. The operator runs each service independently and protects the direct alert route.
