@@ -47,15 +47,19 @@ class Exercises(unittest.TestCase):
         self.assertNotIn("decision", trace)
         effects = trace["effects"]
         decisions = effects["decisions"]
-        self.assertEqual(len({review["design"] for review in decisions.values()}), 3)
-        for key in ("shared-ifx", "shared-business-object"):
+        self.assertEqual(len({review["design"] for review in decisions.values()}), 4)
+        for key in ("shared-ifx", "shared-business-object", "missing-nested-inventory"):
             with self.subTest(case=key):
-                self.assertEqual(decisions[key]["outcome"], "rejected")
-                self.assertIsNone(decisions[key]["approval"])
+                rejected = decisions[key]
+                self.assertEqual((rejected["outcome"], rejected["actor"]), ("rejected", "agent/ea"))
+                self.assertIsNone(rejected["approval"])
                 self.assertIn("resolve all current system design approvals", effects["denied"][key])
+        self.assertIn("ShipmentReference, which has no boundary type inventory entry",
+                      decisions["missing-nested-inventory"]["finding"])
         approved = decisions["component-owned"]
         self.assertEqual((approved["outcome"], approved["actor"]), ("accepted", "agent/ea"))
         self.assertTrue(approved["approval"].startswith("design-approval/"))
+        self.assertIn("ShipmentReference definition and its billing consumer", approved["finding"])
         self.assertIn("resolve all current system design approvals",
                       effects["denied"]["component-owned:unreviewed"])
         self.assertEqual(effects["assigned"], 3)

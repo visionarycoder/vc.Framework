@@ -1,6 +1,9 @@
 """Black-box checks against the source CLI or an installed vc tool."""
 
+from contextlib import redirect_stdout
 from hashlib import sha256
+from importlib.util import module_from_spec, spec_from_file_location
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -8,6 +11,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = os.getenv("VC_TEST_TOOL")
@@ -87,7 +91,11 @@ class Adoption(unittest.TestCase):
 
     def test_readiness_and_schema(self):
         self.init()
-        self.assertEqual(self.invoke("validate")["readiness"], "unchecked")
+        validation = self.invoke("validate")
+        self.assertEqual(validation["structure"], "valid")
+        self.assertEqual(validation["validationScope"], "adoption-structure")
+        self.assertEqual(validation["designApproval"], "unchecked")
+        self.assertEqual(validation["readiness"], "unchecked")
         for command in ("start", "qualify"):
             failure = self.invoke(command, ok=False)
             if TOOL:
@@ -100,6 +108,92 @@ class Adoption(unittest.TestCase):
         data["technology"]["clients"].append("MAUI")
         config.write_text(json.dumps(data), encoding="utf-8")
         self.invoke("validate", ok=False)
+
+    def test_hydrate_fetches_exact_pins_and_reuses_only_clean_checkouts(self):
+        workspace = self.suite.parent.resolve()
+        seed, checkouts = workspace / "seed", workspace / "checkouts"
+        seed.mkdir()
+        spec = spec_from_file_location("framework_cli_fixture", ROOT / "tools/framework.py")
+        cli = module_from_spec(spec)
+        spec.loader.exec_module(cli)
+
+        def git(folder, *args):
+            result = subprocess.run(
+                ["git", "-C", folder, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                 "-c", "commit.gpgsign=false", *args], text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout.strip()
+
+        def commit(text):
+            (seed / "source.txt").write_text(text, encoding="utf-8")
+            git(seed, "add", "source.txt")
+            git(seed, "commit", "-qm", text)
+            return git(seed, "rev-parse", "HEAD")
+
+        git(seed, "init", "--quiet")
+        pinned = commit("pinned")
+        tip = commit("newer than pin")
+        bundle = workspace / "remote.bundle"
+        git(seed, "bundle", "create", bundle, "--all")
+        urls = {key: f"https://github.com/visionarycoder/vc.{name}.git"
+                for key, name in {"governance": "Governance", "agentic": "Agentic", "ifx": "Ifx"}.items()}
+        lock = {"schemaVersion": 1, "repositories": {
+            key: {"repository": url.removeprefix("https://github.com/").removesuffix(".git"),
+                  "revision": pinned} for key, url in urls.items()}}
+        lock_path = workspace / "framework-lock.json"
+        lock_path.write_text(json.dumps(lock), encoding="utf-8")
+        native_git = cli.hydrate_git
+        available = {urls["governance"], urls["agentic"]}
+        fetched = []
+
+        def local_git(folder, *args):
+            if args[0] != "fetch":
+                return native_git(folder, *args)
+            self.assertEqual(args, ("fetch", "--no-tags", "--depth=1", "origin", pinned))
+            origin = native_git(folder, "remote", "get-url", "origin")
+            if origin not in available:
+                raise ValueError(f"Unavailable fixture remote: {origin}")
+            fetched.append(origin)
+            return native_git(folder, "bundle", "unbundle", bundle)
+
+        def hydrate(*, ok=True):
+            output = StringIO()
+            args = ["vc", "hydrate", "--suite", str(self.suite), "--checkouts", str(checkouts), "--json"]
+            with patch.object(sys, "argv", args), patch.object(cli, "ROOT", workspace), \
+                    patch.object(cli, "hydrate_git", side_effect=local_git), redirect_stdout(output):
+                code = cli.main()
+            self.assertEqual(code, 0 if ok else 1, output.getvalue())
+            return json.loads(output.getvalue())
+
+        self.assertIn("vc.Ifx.git", hydrate(ok=False)["error"])
+        self.assertEqual(sorted(path.name for path in checkouts.iterdir()), ["agentic", "governance"])
+        available.add(urls["ifx"])
+        observed = hydrate()
+        self.assertEqual(fetched, list(urls.values()))
+        self.assertEqual(observed["lockSha256"], sha256(lock_path.read_bytes()).hexdigest())
+        for key in urls:
+            path = checkouts / key
+            self.assertEqual(git(path, "rev-parse", "HEAD"), pinned)
+            self.assertEqual(git(path, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD")
+            self.assertEqual(observed["checkouts"][key]["revision"], pinned)
+            self.assertEqual((path / "source.txt").read_text(encoding="utf-8"), "pinned")
+        governance = checkouts / "governance"
+        untracked = governance / "untracked.txt"
+        untracked.write_text("preserve data", encoding="utf-8")
+        self.assertIn("has local changes", hydrate(ok=False)["error"])
+        self.assertEqual(untracked.read_text(encoding="utf-8"), "preserve data")
+        untracked.unlink()
+        git(governance, "checkout", "--quiet", "--detach", tip)
+        self.assertIn(f"expected {pinned}", hydrate(ok=False)["error"])
+        self.assertEqual(git(governance, "rev-parse", "HEAD"), tip)
+        self.assertEqual(snapshot(self.suite), {})
+        suite_lock = self.suite / "framework-lock.json"
+        lock["repositories"]["governance"]["revision"] = tip
+        suite_lock.write_text(json.dumps(lock), encoding="utf-8")
+        before = snapshot(self.suite)
+        self.assertIn("Suite lock differs from this Framework release", hydrate(ok=False)["error"])
+        self.assertEqual(snapshot(self.suite), before)
+        self.assertEqual(fetched, list(urls.values()))
 
     @unittest.skipUnless(TOOL or (ROOT / "upstream/agentic").is_dir(), "Requires the pinned runtime")
     def test_installed_host(self):

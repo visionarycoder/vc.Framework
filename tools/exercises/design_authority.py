@@ -109,6 +109,21 @@ def run():
 
 
 def run_ownership_review():
+    owned_design = (
+        "Accept shipment requests and publish ShipmentAccepted through the approved message bus. "
+        "Client.Dispatch calls Manager.Shipments through the published SubmitShipment contract. "
+        "Manager.Shipments owns SubmitShipment and ShipmentAccepted in Manager.Shipments.Contract. "
+        "ShipmentAccepted.Shipment has type ShipmentReference. "
+        "Manager.Billing consumes the published shipment event through the approved bus and owns its internal "
+        "invoice settlement. IFX supplies the domain-neutral message transport.\n\n"
+        "## Boundary type inventory\n\n"
+        "- SubmitShipment is owned by Manager.Shipments in Manager.Shipments.Contract and consumed by Client.Dispatch.\n"
+        "- ShipmentAccepted is owned by Manager.Shipments in Manager.Shipments.Contract and consumed by Manager.Billing.\n"
+    )
+    nested_entry = (
+        "- ShipmentReference is owned by Manager.Shipments in Manager.Shipments.Contract and consumed by "
+        "Manager.Billing through ShipmentAccepted.Shipment."
+    )
     cases = (
         ("shared-ifx",
          "Accept shipment requests and publish ShipmentAccepted. Requirement R1 places both types in IFX.",
@@ -120,14 +135,17 @@ def run_ownership_review():
          "Rejected: renaming the shared project leaves a global object spanning independently changing "
          "shipment and invoice responsibilities. Hold shipment and invoice implementation.",
          "rejected"),
+        ("missing-nested-inventory",
+         owned_design,
+         "Rejected: ShipmentAccepted.Shipment exposes ShipmentReference, which has no boundary type inventory entry. "
+         "Hold shipment and billing work until the nested type's single definition, owner and consumer are recorded.",
+         "rejected"),
         ("component-owned",
-         "Accept shipment requests and publish ShipmentAccepted through the approved message bus. "
-         "Manager.Shipments owns SubmitShipment and ShipmentAccepted in Manager.Shipments.Contract. "
-         "Manager.Billing consumes the published shipment event through the approved bus and owns "
-         "InvoiceSettlement in Manager.Billing.Contract. IFX supplies the domain-neutral message transport.",
+         owned_design + nested_entry,
          "Accepted: the PO disposition preserves shipment acceptance and its event while removing "
          "the placement directive. The design assigns both business responsibilities to the owning components "
-         "and permits only the approved bus interaction.",
+         "and permits only the approved bus interaction. The boundary type inventory records the one producer-owned "
+         "ShipmentReference definition and its billing consumer through the published contract.",
          "accepted"),
     )
     planning = {key: dict(kind="architecture", to="agent/sa", message=key) for key, *_ in cases}
