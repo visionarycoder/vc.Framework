@@ -39,6 +39,28 @@ class Exercises(unittest.TestCase):
             with self.subTest(action=key):
                 self.assertTrue(effects["denied"][key])
 
+    def test_architecture_rejections_hold_affected_implementation(self):
+        result = self.invoke("--driver", request=self.request("Q54"), timeout=180)
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        trace = json.loads(result.stdout)
+        self.assertEqual((trace["id"], trace["state"]), ("Q54", "blocked"))
+        self.assertNotIn("decision", trace)
+        effects = trace["effects"]
+        decisions = effects["decisions"]
+        self.assertEqual(len({review["design"] for review in decisions.values()}), 3)
+        for key in ("shared-ifx", "shared-business-object"):
+            with self.subTest(case=key):
+                self.assertEqual(decisions[key]["outcome"], "rejected")
+                self.assertIsNone(decisions[key]["approval"])
+                self.assertIn("resolve all current system design approvals", effects["denied"][key])
+        approved = decisions["component-owned"]
+        self.assertEqual((approved["outcome"], approved["actor"]), ("accepted", "agent/ea"))
+        self.assertTrue(approved["approval"].startswith("design-approval/"))
+        self.assertIn("resolve all current system design approvals",
+                      effects["denied"]["component-owned:unreviewed"])
+        self.assertEqual(effects["assigned"], 3)
+        self.assertEqual(effects["dispatch"], "queued")
+
     def test_rejects_credentials_and_changed_or_unknown_cases(self):
         request = self.request("Q19")
         blocked = self.invoke("--driver", request=request, VC_RUNTIME_TOKEN="private-fixture")

@@ -10,10 +10,10 @@ from test_harness_qualification import write
 DESIGN = "docs/design/system.md"
 
 
-def publish(call, item, previous):
+def publish(call, item, previous, *, design=None):
     job = call.begin(item, "sa", markdown={DESIGN: ["create", "update"]})
     publication = f"publication/{item}@1"
-    text = "# System Design\n\n" + item + "\n"
+    text = "# System Design\n\n" + (item if design is None else design) + "\n"
     call("propose", "sa", id=publication, path=DESIGN, content=text, expected=previous,
          job=job["id"], lease=job["lease"])
     observed = call("publish", "scribe", id=publication)["sha256"]
@@ -31,10 +31,13 @@ def bind(call, design, approval):
     write(pm, decision)
 
 
-def vote(call, actor, submission, *, denied=False, outcome="accepted"):
+def vote(call, actor, submission, *, denied=False, outcome="accepted", finding=None):
     folder = call.home / "reviews"
     folder.mkdir(exist_ok=True)
-    evidence = (actor + " reviewed " + submission + "\n").encode()
+    text = f"{actor} reviewed {submission}\n"
+    if finding is not None:
+        text += finding + "\n"
+    evidence = text.encode()
     digest = sha256(evidence).hexdigest()
     (folder / digest).write_bytes(evidence)
     return call("review-system-design", actor, denied=denied, design=submission,
@@ -103,3 +106,58 @@ def run():
                     denied=denied, assigned=selected["result"]["Revision"],
                     gaps=["The source trial configures the protected System Design path with disposable operator identities. "
                           "Verify the adopted path and contributor lineage on the deployed harness."])
+
+
+def run_ownership_review():
+    cases = (
+        ("shared-ifx",
+         "Accept shipment requests and publish ShipmentAccepted. Requirement R1 places both types in IFX.",
+         "Rejected: the IFX placement in R1 conflicts with component ownership. Hold shipment implementation.",
+         "rejected"),
+        ("shared-business-object",
+         "Accept shipment requests and publish ShipmentAccepted. Shared.Contracts owns ShipmentBillingRecord "
+         "for shipment acceptance and invoice settlement.",
+         "Rejected: renaming the shared project leaves a global object spanning independently changing "
+         "shipment and invoice responsibilities. Hold shipment and invoice implementation.",
+         "rejected"),
+        ("component-owned",
+         "Accept shipment requests and publish ShipmentAccepted through the approved message bus. "
+         "Manager.Shipments owns SubmitShipment and ShipmentAccepted in Manager.Shipments.Contract. "
+         "Manager.Billing consumes the published shipment event through the approved bus and owns "
+         "InvoiceSettlement in Manager.Billing.Contract. IFX supplies the domain-neutral message transport.",
+         "Accepted: the PO disposition preserves shipment acceptance and its event while removing "
+         "the placement directive. The design assigns both business responsibilities to the owning components "
+         "and permits only the approved bus interaction.",
+         "accepted"),
+    )
+    planning = {key: dict(kind="architecture", to="agent/sa", message=key) for key, *_ in cases}
+    with trial(documents={"agent/sa": [DESIGN]}, planning=planning,
+               planningDocuments=[DESIGN], systemDesign=DESIGN) as call:
+        previous = None
+        decisions = {}
+        denied = {}
+        for key, design, finding, outcome in cases:
+            publication, previous = publish(call, key, previous, design=design)
+            submission = call("submit-system-design", "pm", publication=publication, contributors=["agent/sa"])
+            check(submission["basis"]["sha256"] == previous, "Review received different design bytes")
+            assignment = f"implement-{key}"
+            call.work.register(assignment, "developer", assignment, kind="integration")
+            bind(call, submission["reference"], "design-approval/" + "0" * 64 + "@1")
+            denied[f"{key}:unreviewed"] = call.work.advance(assignment, "Assigned", denied=True)
+            review = vote(call, "ea", submission["reference"], outcome=outcome, finding=finding)
+            decisions[key] = dict(review, finding=finding, publication=publication)
+            if outcome == "rejected":
+                check(review["approval"] is None, "Rejected design generated an approval")
+                denied[key] = call.work.advance(assignment, "Assigned", denied=True)
+
+        approved = decisions["component-owned"]
+        check(approved["approval"], "The corrected design lacks an independent approval")
+        bind(call, approved["design"], approved["approval"])
+        assignment = "implement-component-owned"
+        assigned = call.work.advance(assignment, "Assigned")
+        dispatch = call("send", "pm", id=assignment, to="agent/developer", message=assignment)
+        check(dispatch["state"] == "queued", "Approved implementation was not queued")
+        return dict(decisions=decisions, denied=denied, assigned=assigned["result"]["Revision"],
+                    dispatch=dispatch["state"],
+                    gaps=["The source trial supplies synthetic architecture review decisions. Have the independent "
+                          "reviewer assess the actual requirements, ownership, and permitted call paths on the deployed suite."])

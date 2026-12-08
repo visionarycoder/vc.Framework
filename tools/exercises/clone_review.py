@@ -57,10 +57,11 @@ def findings(log, expected_files):
 def disposition(call, scan, findings, *, actor="aa/ifx", denied=False, shared=False):
     fields = dict(scan=scan, finding=findings["shared" if shared else "independent"])
     if shared:
-        fields.update(outcome="proposed", rationale="Both formatters implement the same transfer text normalization.",
+        fields.update(outcome="proposed", rationale="Both formatters implement the same domain-neutral text normalization.",
                       components=PROPOSED_COMPONENTS)
     else:
-        fields.update(outcome="dismissed", rationale="The tax and discount rules are separately governed.")
+        fields.update(outcome="dismissed", rationale="Reject IFX extraction. Tax and discount rules and "
+                      "their contracts belong to components with independent business reasons to change.")
     return call("review-duplicate", actor, denied=denied, **fields)
 
 
