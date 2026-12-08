@@ -247,6 +247,78 @@ def renew_construction(c, item, worker):
     c("retry", "pm", id=item)
 
 
+def contributor_rehydration():
+    former, replacement = "developer", "dev/backup"
+    former_principal = "original-contributor"
+    identities = {"agent/" + former: former_principal, "agent/ea": former_principal}
+    with trial(extra_workers=(replacement,), principals=identities) as c:
+        send(c, "context", former)
+        sleep = c("receive", former)
+        saved_context = {"pending": {"item": "same-source", "review": False}}
+        checkpoint = c("ack", former, id=sleep["id"], lease=sleep["lease"], result="checkpoint",
+                       activation=sleep["activation"], context=saved_context)
+        check(c("status")["agents"]["agent/" + former] == "sleeping", "Contributor remained active in sleep")
+        key = "same-source"
+        retained, queued, new = ("src/lineage/retained.py", "src/lineage/queued.py", "src/lineage/new.py")
+        (c.suite / retained).parent.mkdir(parents=True)
+        create = dict(op="create", sha256=None)
+        plan = c.work.stage_plan(key, former, paths={retained: create, queued: create})
+        old = c.begin(key, former, construction=plan)
+        restored = old["checkpoint"]
+        check(restored["context"] == saved_context and restored["sha256"] == checkpoint["checkpointSha256"]
+              and restored["activation"] == sleep["activation"] != old["activation"]
+              and restored["execution"] == sleep["assignment"]["execution"],
+              "Fresh process did not restore the sleeping contributor's checkpoint")
+
+        def prepare(id, path, content):
+            request = dict(id=id, assignment=old["id"], lease=old["lease"], path=path, content=content)
+            check(c("prepare-write", former, **request)["state"] == "prepared", "Effect was not durably queued")
+            return request
+
+        recorded = prepare("retained-write", retained, "def carried_forward():\n    return 19\n")
+        stale = prepare("queued-write", queued, "def stale_write():\n    return -1\n")
+        # Simulate a crash after the first file reached disk but before its receipt was recorded.
+        (c.suite / retained).write_bytes(recorded["content"].encode())
+        c.work.advance(key, "Blocked")
+        check(c("status")["agents"]["agent/" + former] == "sleeping", "Blocked contributor retained a live session")
+        fresh_plan = c.work.stage_plan(key, replacement, paths={new: create})
+        work = c.work.items[key]
+        work["execution"] += 1
+        c.work.advance(key, "Defined")
+        work.update(worker=replacement, plan=fresh_plan["plan"])
+        work["scope"]["planSha256"] = fresh_plan["planSha256"]
+        c.work.advance(key, "Assigned")
+        c("send", "pm", id="fresh-contributor", item=key, to="agent/" + replacement, message=key)
+        fresh = c.work.start(replacement, c("receive", replacement))
+        check(fresh["checkpoint"] is None and fresh["lease"] != old["lease"]
+              and fresh["assignment"]["execution"] != old["assignment"]["execution"],
+              "Reassignment transferred private context or stale authority")
+        rejected = c("apply-write", former, denied=True, **stale)
+        check(rejected == "inactive lease" and not (c.suite / queued).exists()
+              and (c.suite / retained).read_bytes() == recorded["content"].encode(),
+              "Old write took effect or a reconciled file disappeared")
+        c("write", replacement, id="fresh-write", assignment=fresh["id"], lease=fresh["lease"],
+          path=new, content="def add_context():\n    return 23\n")
+        candidate = c("freeze-candidate", "pm", id=fresh["id"])
+        check(set(candidate["contributors"]) == {former_principal, "agent/" + replacement},
+              "Recovered candidate lost its earlier contributor")
+        evidence = c.home / "reviews"
+        evidence.mkdir()
+        payload = b"Review evidence for the exact reconciled candidate"
+        review_hash = sha256(payload).hexdigest()
+        (evidence / review_hash).write_bytes(payload)
+        decision = dict(candidate=candidate["reference"], outcome="accepted", evidenceSha256=review_hash)
+        self_review = c("review-candidate", "ea", denied=True, **decision)
+        independent = c("review-candidate", "sa", **decision)
+        check(self_review == "verification must be independent of contributors and other reviewers"
+              and independent["actor"] == "agent/sa", "Restored lineage did not govern review authority")
+        return dict(checkpoint=checkpoint["checkpointSha256"], previous=old["assignment"]["execution"],
+                    current=fresh["assignment"]["execution"], retained=candidate["contributors"],
+                    staleWrite=rejected, selfReview=self_review, independent=independent["actor"],
+                    audit=c("audit", "auditor"),
+                    gaps=["Observe physical session replacement and rehydration on each installed qualified harness."])
+
+
 def monitor_loss(c, role):
     # Fault injection only. The real supervisor detects missing beats on its own.
     with sqlite3.connect(c.home / "runtime.db") as db:
@@ -474,6 +546,8 @@ def run(n):
         return alias_routing()
     if n == 39:
         return planned_reboot()
+    if n == 38:
+        return contributor_rehydration()
     p = json.loads(policy.read_bytes())
     limit = p["workerRecoverySeconds"]
     options = {"aliases": {"alias/dev": "agent/legacy-dev", "agent/legacy-dev": "agent/developer"}} if n == 40 else {}
@@ -671,24 +745,6 @@ def run(n):
                         deadline=original["due"], missed=missed["activationMisses"], failed=incident)
         if n == 34:
             return sleeping_activation(c, limit)
-        if n == 38:
-            send(c, "first")
-            old = c("receive", "developer")
-            finish(c, old)
-            check(c("status")["agents"]["agent/developer"] == "sleeping", "Not sleeping")
-            quiet = due("worker", limit + 1, "wait", "--sleeping", "quiet")
-            wake = due("worker", limit + 1, "request-activation", "--sleeping", "eligible")
-            send(c, "next")
-            fresh = c("receive", "developer")
-            stale = finish(c, old, denied=True)
-            history = c("read", "developer", id="first")
-            check(fresh["lease"] != old["lease"] and history["state"] == "responded"
-                  and c("receive", "developer") is None, "Repeated activation or lost history")
-            result = dict(sleep=quiet, wake=wake, stale=stale, previous=history["state"],
-                          current=finish(c, fresh), audit=c("audit", "auditor"))
-            result["review"] = c("audit", "developer", denied=True)
-            result["gaps"] = ["Auditor role isolation alone cannot prove contributor lineage or checkpoint replay."]
-            return result
         check(n == 40, "Unknown lifecycle exercise")
         c.work.assign("obligation", "developer", "obligation")
         c("send", "pm", id="obligation", to="alias/dev", message="obligation")

@@ -64,6 +64,92 @@ def add_ontology_entry(call, path):
     return dict(entry=address, existingEntryPinsKept=True, receipt=receipt, denied=denied)
 
 
+def planned_ontology_continuation():
+    from common import command
+    from lifecycle import trial, write
+    from plan_gate import ORIGINAL, REPLACEMENT, digest, seed, write as effect
+
+    path = "docs/business/ontology.md"
+    changed = "ontology/orders/order"
+    unchanged = "ontology/orders/receipt"
+    plans = {"revision": dict(kind="discovery", to="agent/po", message="Review changed order term")}
+    mapping = {"UC1": ["affected"], "UC3": ["continued", "incomplete"]}
+    with trial(ontology=False, planning=plans, outcomeWork=mapping, concurrency=3,
+               extra_workers=("developer/incomplete",), increments={"term-proof": ["continued", "incomplete"]}) as call:
+        base = (gov / "templates/project-delivery" / path).read_bytes().decode()
+        term = f"## {unchanged}\nRevision: 1\nKind: noun\nDefinition: Proof of an order.\nSource: requirement/behavior@1\n"
+        scope_path, delivery_path, pm_path = [call.home / filename for filename in ("scope.json", "delivery.json", "pm.json")]
+        scope = json.loads(scope_path.read_bytes())
+        record = json.loads(delivery_path.read_bytes())
+        scope["outcomes"]["UC3"] = dict(scope["outcomes"]["UC1"], useCase="View order receipt")
+        record["scopeSha256"] = write(scope_path, scope)
+        plan = record["plans"]["UC1"]
+        references = dict(plan["ontologyEntries"])
+        del references[changed]
+        references[unchanged] = dict(revision=1, sha256=digest(term))
+        record["plans"]["UC3"] = dict(plan, ontologyEntries=references)
+        publication, = record["ontologies"]
+        publication["sha256"] = digest(base + term)
+        decision = json.loads(pm_path.read_bytes())
+        decision["deliverySha256"] = write(delivery_path, record)
+        write(pm_path, decision)
+
+        initial = call.begin("fixture-ontology", "po", markdown={path: ["create"]})
+        call("propose", "po", id=publication["publication"], path=path, content=base + term,
+             expected=None, job=initial["id"], lease=initial["lease"])
+        call("publish", "scribe", id=publication["publication"])
+        call("ack", "po", id=initial["id"], lease=initial["lease"], disposition="submitted", result="Published")
+        command("git", "init", "-q", cwd=call.suite)
+        order = call("order-product-outcomes", "po", expected=0, outcomes=["UC3", "UC1"],
+                     rationale="Keep the independently approved receipt work first")
+        jobs = {}
+        for member, worker in (("continued", "developer"), ("incomplete", "developer/incomplete")):
+            file = f"src/{member}.cs"
+            seed(call, file, ORIGINAL)
+            construction = call.work.stage_plan(member, worker, increment="term-proof",
+                                                paths={file: dict(op="replace", sha256=digest(ORIGINAL))})
+            call.work.register(member, worker, member, construction=construction)
+            inputs = call.work.items[member]["scope"]["inputs"]
+            for address, binding in references.items():
+                if member == "continued" or address != unchanged:
+                    inputs[f"{address}@{binding['revision']}"] = binding["sha256"]
+            selected = call("select-product-work", "pm", item=member, revision=2, order=order["reference"])
+            call.work.advance(member, "Assigned", receipts={"productSelection": selected["reference"]})
+            call("send", "pm", id=member, to="agent/" + worker, message=member)
+            jobs[member] = call.work.start(worker, call("receive", worker))
+
+        old = publication["sha256"]
+        proposed = base.replace("version: 1.0.0\n", "version: 1.0.1\n").replace("Revision: 1\n", "Revision: 2\n", 1) + term
+        call("request-ontology-change", "sa", id="planned-change", path=path, expected=old,
+             entry=changed, source="requirement/behavior@1", wording="Retain the confirmed order identifier.",
+             reason="Revise an unrelated approved outcome")
+        revision = call.begin("revision", "po", markdown={path: ["update"]})
+        call("route-ontology-change", "pm", id="planned-change", job=revision["id"])
+        updated = "publication/ontology/orders@2"
+        call("propose", "po", id=updated, path=path, expected=old, content=proposed, job=revision["id"],
+             lease=revision["lease"], ontologyChange="planned-change", rationale="Apply the approved revision")
+        publication = call("publish", "scribe", id=updated)
+        permitted = effect(call, jobs["continued"], "developer", "src/continued.cs", REPLACEMENT)
+        check((call.suite / "src/continued.cs").read_bytes() == REPLACEMENT.encode(),
+              "Unrelated active construction could not continue")
+        denied = effect(call, jobs["incomplete"], "developer/incomplete", "src/incomplete.cs", REPLACEMENT,
+                        denied=True)
+        check("all approved outcome ontology inputs" in denied
+              and (call.suite / "src/incomplete.cs").read_bytes() == ORIGINAL.encode(),
+              "Incomplete input pins allowed a construction effect")
+        frozen = call("freeze-candidate", "pm", denied=True, id="continued")
+        check("Stale ontology artifact" in frozen, "The scoped construction check allowed candidate freeze")
+        check(json.loads(pm_path.read_bytes()) == decision and not list(call.home.glob("ontology-continuation-*")),
+              "Continuation replaced the PM approval or retained temporary evidence")
+        changed_decision = dict(decision, actor="agent/po")
+        write(pm_path, changed_decision)
+        stale = effect(call, jobs["continued"], "developer", "src/continued.cs", ORIGINAL, denied=True,
+                       effect_id="stale-context")
+        check("stale PM decision" in stale and (call.suite / "src/continued.cs").read_bytes() == REPLACEMENT.encode(),
+              "Continuation accepted an unapproved PM decision")
+        return dict(publication=publication["sha256"], effect=permitted, incomplete=denied, frozen=frozen, stale=stale)
+
+
 def ontology(path, manifest):
     from lifecycle import trial
 
@@ -199,9 +285,9 @@ def ontology(path, manifest):
         return dict(addition=addition, intake=intake, denied=denied, unlinked=unlinked, decision=case["decision"], receipt=receipt,
                     unaffected=unaffected, invalidated=expired, staleAssignment=stale, stalePrerequisite=stale_prerequisite,
                     resumed=fresh["assignment"]["execution"], renewed=renewed,
-                    gaps=["The shared design and planned gate still checks the whole live ontology against one PM "
-                          "delivery baseline. Independent post-change continuation of unrelated planned work requires "
-                          "protected per-assignment evidence and compatible current-gate decisions."])
+                    gaps=["Existing planned construction can continue with complete outcome evidence. "
+                          "New claims, design and journal transitions, and formal acceptance still require "
+                          "a current shared delivery baseline. Verify installed approval and dependency coverage."])
 
 def run(n):
     from host_controls import lineage, source, verification
@@ -217,7 +303,7 @@ def run(n):
         path = root / "manifest.json"
         manifest = json.loads((gov / "templates/logical-software-integrity/change-set.lsi.json").read_bytes())
         if n == 1:
-            return ontology(path, manifest)
+            return dict(ontology(path, manifest), plannedContinuation=planned_ontology_continuation())
         if n == 12:
             from design_authority import run as design_review
             return design_review()

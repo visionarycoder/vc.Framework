@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -129,6 +130,47 @@ def registry(folder, n):
     check(result["retired"] == "unknown credential" and call("status")["state"] == "stopped", "Revocation")
     result["priorFixture"] = command(sys.executable, ag / "tests/runtime_smoke.py", gov, validator, delivery).strip()
     return result
+
+
+def independent_supervision():
+    from lifecycle import policy, trial
+
+    with trial() as call:
+        path = "src/held.py"
+        (call.suite / path).parent.mkdir()
+        plan = call.work.stage_plan("active", "developer", paths={path: dict(op="create", sha256=None)})
+        job = call.begin("active", "developer", construction=plan)
+        check(call("serve", "auditor", tool="service")["valid"], "Independent auditor did not start")
+        healthy = call("serve", "supervisor", tool="service")
+        check(healthy["state"] == "running" and not healthy["alerts"], "Healthy host lost oversight")
+        wrong_actor = call("tick", "pm", denied=True)
+        recovery = json.loads(policy.read_bytes())
+        deadline = recovery["auditorHeartbeatSeconds"] * recovery["missedHeartbeatThreshold"]
+        # Advance only the recorded auditor silence in this disposable database.
+        with sqlite3.connect(call.home / "runtime.db") as db:
+            db.execute("UPDATE heartbeats SET stamp=? WHERE actor=?",
+                       (time.monotonic() - deadline - 1, "agent/auditor"))
+        db.close()
+        call("tick", "supervisor", lose_reply=True)
+        interrupted = call("overview")
+        incident, = call("recovery-incidents", "supervisor")["oversight"]
+        escalation, = interrupted["decisions"]
+        check(wrong_actor == "requires supervisor" and interrupted["state"] == "paused"
+              and interrupted["hold"]["missing"] == ["agent/auditor"] and interrupted["blocked"] == 1
+              and incident["target"] == "agent/auditor" and escalation["actor"] == "agent/supervisor"
+              and "agent/auditor" in escalation["question"], "Lost reply discarded the hold or CEO escalation")
+        restarted = call("serve", "supervisor", tool="service")
+        check(restarted["state"] == "paused" and not restarted["alerts"]
+              and call("overview")["decisions"] == [escalation], "Supervisor restart duplicated the escalation")
+        call("decide", id=escalation["id"], answer="Reconcile the missing coverage.")
+        observed = call("overview")
+        held_write = call("write", "developer", denied=True, id="held-effect", assignment=job["id"], lease=job["lease"],
+                          path=path, content="blocked")
+        check(observed["state"] == "paused" and observed["decisions"][0]["answer"] == "Reconcile the missing coverage."
+              and held_write == "audit hold" and not (call.suite / path).exists(),
+              "CEO escalation response bypassed the oversight hold")
+        return dict(incident=incident, escalation=observed["decisions"][0], hold=interrupted["hold"],
+                    staleEffect=held_write, audit=call("audit", "auditor"))
 
 
 def temporary_document_ownership():
@@ -434,7 +476,8 @@ def run(n):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
         if n == 41:
-            return dict(**registry(folder, n), gaps=["One stopped supervisor cycle does not demonstrate independent monitoring of a running host."])
+            return dict(**registry(folder, n), monitoring=independent_supervision(),
+                        gaps=["Observe continuously deployed supervisor and auditor processes and CEO alert delivery on the installed host."])
         if n == 16:
             return dict(**registry(folder, n), ownerLease=temporary_document_ownership(),
                         gaps=["Scoped Markdown ownership is exercised. Arbitrary delegated artifact and action grants require the installed ownership registry."])

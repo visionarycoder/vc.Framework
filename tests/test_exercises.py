@@ -70,6 +70,11 @@ class Exercises(unittest.TestCase):
         self.assertIn("separately approved scope", addition["denied"]["domain"])
         self.assertIn("differs from the addressed change", addition["denied"]["broadened"])
         self.assertRegex(addition["receipt"]["sha256"], "^[0-9a-f]{64}$")
+        continuation = effects["plannedContinuation"]
+        self.assertEqual(continuation["effect"]["state"], "applied")
+        self.assertIn("all approved outcome ontology inputs", continuation["incomplete"])
+        self.assertIn("Stale ontology artifact", continuation["frozen"])
+        self.assertIn("stale PM decision", continuation["stale"])
 
     def test_review_and_gap_are_distinct(self):
         for key, code, state in (("Q02", 2, "blocked"), ("Q20", 0, "review-required"), ("Q42", 2, "blocked"),
@@ -251,6 +256,26 @@ class Exercises(unittest.TestCase):
         trace = json.loads(result.stdout)
         self.assertEqual(trace["effects"]["early"], "Denied before qualification, queue empty")
         self.assertIn("agent/developer", trace["effects"]["bindings"])
+
+    def test_staged_scribe_intake_survives_replacement(self):
+        result = self.invoke("--driver", request=self.request("Q22"), timeout=120)
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        trace = json.loads(result.stdout)
+        self.assertEqual((trace["id"], trace["state"]), ("Q22", "blocked"))
+        self.assertNotIn("decision", trace)
+        effects = trace["effects"]
+        self.assertTrue(effects["recovered"]["receiptRelayStopped"])
+        self.assertEqual([receipt["revision"] for receipt in effects["confirmed"]], ["1", "2"])
+        intake = effects["hostedIntake"]
+        self.assertRegex(intake["retained"]["receipt"], "^[0-9a-f]{64}$")
+        self.assertEqual(intake["outcome"]["revision"], 1)
+        self.assertTrue(intake["applyReplyInterrupted"])
+        self.assertTrue(intake["requiresReconciliation"])
+        self.assertEqual(intake["stale"]["status"], "stale")
+        self.assertGreater(intake["replacementGeneration"], intake["retained"]["generation"])
+        self.assertIn("apply the retained staged transition", intake["denied"]["bypass"])
+        self.assertIn("staged transition ID reused with different inputs", intake["denied"]["conflict"])
+        self.assertIn("obsolete staged transition generation", intake["denied"]["stale"])
 
     def test_refuses_existing_run(self):
         with TemporaryDirectory() as tmp:
