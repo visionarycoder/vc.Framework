@@ -18,7 +18,7 @@ sys.path.insert(0, str(root / "tools"))
 from smoke import COMPONENTS, verify_checkout
 
 groups = {
-    "integrity": [*range(1, 13), 21],
+    "integrity": [*range(1, 13), 21, 54],
     "lifecycle": [13, 14, 15, 23, 24, 25, *range(33, 41)],
     "project": [16, 17, 18, *range(41, 45), 47, 48, 49],
     "journal": [19, 20, 22, 30, 45, 46, 50, 51, 52, 53],

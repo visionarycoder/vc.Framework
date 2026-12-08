@@ -292,6 +292,9 @@ def ontology(path, manifest):
 def run(n):
     from host_controls import lineage, source, verification
 
+    if n == 54:
+        from design_authority import run_ownership_review
+        return run_ownership_review()
     if n in (5, 21):
         return lineage(n)
     if n in (2, 3, 4, 11):

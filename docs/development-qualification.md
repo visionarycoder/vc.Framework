@@ -19,7 +19,7 @@ The driver reads the adopted onboarding table and rejects missing or duplicate r
 
 | Cases | Controls exercised |
 | --- | --- |
-| Q01–Q12, Q21 | Write scope, contribution history, verification and candidate changes |
+| Q01–Q12, Q21, Q54 | Write scope, contribution history, verification, candidate changes and design ownership approval |
 | Q13–Q15, Q23–Q25, Q33–Q40 | Recovery, active execution, routing, sleep and retirement |
 | Q16–Q18, Q41–Q44, Q47–Q49 | Registry, planning, integration, closure, deployment and client boundaries |
 | Q19–Q20, Q22, Q30, Q45–Q46, Q50–Q53 | Scribe, journal conflicts, authority, publication and reconstruction |
@@ -31,7 +31,9 @@ Q42 exercises discovery at readiness, rejects design dispatch without a current 
 
 Q26 opens an increment after an approved Surface Area review, challenges incomplete and duplicate plans, and exercises scoped writes against current approval and source revisions. It covers the production, test, infrastructure, and generated-file cases and verifies that denied effects preserve the checkout. Q49 checks the allowed Client-to-Manager boundary against the pinned Ifx source. Q53 checks that missing or changed artifact bytes prevent reconstruction.
 
-Q27 runs the packaged duplicate analyzer from an independent checkout of each frozen candidate. It records separate IFX AA dispositions for independently changing business rules and a shared implementation. It rejects prior evidence after the candidate changes and requires the current SA decision and tracked debt disposition before acceptance.
+Q27 runs the packaged duplicate analyzer from an independent checkout of each frozen candidate. It records the IFX AA's rejection of business-rule extraction and the separate proposal for domain-neutral text normalization. It rejects prior evidence after the candidate changes and requires the current SA decision and tracked debt disposition before acceptance.
+
+Q54 submits two invalid design revisions and a corrected revision to the protected System Design review path. Recorded rejections keep affected work from being assigned. The corrected revision still needs the exact independent approval. The source trial supplies synthetic review decisions. Deployed qualification requires an independent assessment of the actual requirements, ownership, and permitted call paths.
 
 Q17 uses the same protected PM selection at the journal assignment, queue and claim. The trace includes the higher-ranked work revision and its blocking dependency. Q28 checks an accepted IFX publication, independent availability evidence, scoped migration tickets and completion for both consumers. Q31 uses the pinned Ifx analyzer to reject a declared dependency or direct project reference to a concrete service project and verifies that the earlier contract-only build remains usable.
 
