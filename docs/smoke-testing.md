@@ -1,13 +1,14 @@
 ---
 title: Framework and application smoke testing
 tags: [framework, smoke-testing, verification]
+last_updated: 2026-12-07
 ---
 
 # Smoke testing
 
 ## Framework integration
 
-Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/fa688dfa2d7d1ceec69d734b9bf127b1eabfeabe/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json).
+Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/c1cc15ac9a8dcbceb1e86c11e217854c869c40e3/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json).
 
 From the framework checkout:
 

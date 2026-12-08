@@ -1,6 +1,7 @@
 ---
 title: Build vc.Framework from pinned sources
 tags: [framework, distribution]
+last_updated: 2026-12-07
 ---
 
 # Build vc.Framework from pinned sources
@@ -28,11 +29,11 @@ The smoke command builds the pinned Ifx and Governance sources and supplies thei
 The adopted Governance release packages the `vc-governance-validator` command as the `vc.Governance.Validator` .NET tool. Obtain the `governance-validator-tool` artifact from the successful CI run for the adopted Governance commit. Extract its package to a local feed. Create a tool manifest with `dotnet new tool-manifest` if the consuming repository needs one.
 
 ~~~powershell
-dotnet tool install vc.Governance.Validator --version 2.18.7 --add-source 'C:\Packages'
+dotnet tool install vc.Governance.Validator --version 2.18.8 --add-source 'C:\Packages'
 dotnet tool run vc-governance-validator -- --help
 ~~~
 
-The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/853c77c898e0268768717812838047bea3e9d7a3/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
+The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/a829ee54302d03bb7495b6aafa99f0e5ea6ceddf/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
 
 ## Protected deployment
 

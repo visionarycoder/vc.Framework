@@ -1,5 +1,6 @@
 """Stage a suite or invoke its protected deployment. Python 3.10+."""
 import argparse
+from datetime import date
 import hashlib
 import json
 import os
@@ -146,10 +147,15 @@ def revision():
     return rev
 
 
-def templates(name):
+def templates(name, governance_revision):
+    guidance = f"https://github.com/visionarycoder/vc.Governance/blob/{governance_revision}/docs"
+    standard = f"{guidance}/implementation-standards/verification-and-delivery/documentation-standards.md"
+    design = f"{guidance}/the-method/system-design/system-design.md"
+    today = date.today().isoformat()
+
     def draft(title, address, owner, text):
         return (f"---\ntitle: {title}\naddress: {address}\nowner: agent/{owner}\n"
-                f"status: draft\nversion: 0.1.0\n---\n\n# {title}\n\n{text}\n").encode()
+                f"status: draft\nversion: 0.1.0\nlast_updated: {today}\n---\n\n# {title}\n\n{text}\n").encode()
 
     return {
         "AGENTS.md": draft(f"{name} agent entry", "suite/instructions", "pm",
@@ -157,10 +163,16 @@ def templates(name):
             "[design index](docs/design/README.md) and [work status](docs/plan/status.md). "
             "Use the pinned Governance workflow and Agentic procedures. Keep upstream repositories "
             "read-only. Register intake before discovery. Route authorized changes through the Scribe. "
-            "Require readiness for dispatch and the planned gate for implementation."),
+            "Require readiness for dispatch and the planned gate for implementation. "
+            "Use Obsidian-style Markdown and update front matter after content edits. Follow the adopted "
+            f"[Markdown standard]({standard}#markdown-and-front-matter)."),
         "docs/design/README.md": draft(f"{name} design", "suite/design", "sa",
             "Register approved system interactions, component contracts, verification plans and "
-            "architecture decisions here with stable addresses, owners and revisions."),
+            "architecture decisions here with stable addresses, owners and revisions. "
+            "Every System Design includes Mermaid diagrams of component boundaries and interactions. "
+            "Write activity diagrams as Mermaid flowcharts. Follow the adopted "
+            f"[System Design diagram guidance]({design}#diagramming) and "
+            f"[activity diagram standard]({standard}#activity-diagrams)."),
         "docs/plan/status.md": draft(f"{name} work status", "suite/plan/status", "pm",
             "Initialization staged. The PM registers [requirements intake](../business/intake.json) "
             "and ontology discovery separately. Record the work system and readiness receipt here through the Scribe."),
@@ -181,7 +193,7 @@ def adopt(args, root):
     else:
         c = config(encode(dict(schemaVersion=1, suiteId=str(uuid.uuid4()),
                                name=args.name or root.name, technology={})))
-    files = templates(c["name"])
+    files = templates(c["name"], pins["repositories"]["governance"]["revision"])
     if args.command == "upgrade":
         old = lock.read_bytes()
         manifest(old)
