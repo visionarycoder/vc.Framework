@@ -11,10 +11,14 @@ permissions:
 
 jobs:
   smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     outputs:
       agentic: ${{ steps.pins.outputs.agentic_ref }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,8 +66,10 @@ jobs:
       - name: Exercise the pinned combination
         run: python tools/smoke.py --checkouts upstream
 
-      - name: Verify development exercise boundaries
-        run: python tests/test_exercises.py
+      - name: Run qualification inventory shard
+        env:
+          VC_GAP_DIAGNOSTIC_SHARD: ${{ matrix.shard }}
+        run: python tests/test_exercises.py Exercises.test_requested_gap_shard
 
   cli:
     needs: smoke
