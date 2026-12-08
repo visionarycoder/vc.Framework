@@ -1,7 +1,7 @@
 ---
 title: Build vc.Framework from pinned sources
 tags: [framework, distribution]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # Build vc.Framework from pinned sources
@@ -20,7 +20,7 @@ python tests/test_framework.py
 python tools/framework.py doctor --json
 ~~~
 
-Hydration fetches the exact commits from the Framework release's lock into detached checkouts. Use a dedicated checkout directory and run the command from the suite's adopted Framework release. If the current suite lock differs from that release, hydration stops before fetching. It reuses clean checkouts at the requested commits. If one source is temporarily unavailable, retry the same command after access is restored. If a destination contains local changes, a different revision, or an unrelated directory, use a separate checkout directory.
+By default, hydration fetches the exact commits from the Framework release's lock into detached checkouts and stops before fetching if the current suite lock differs. Use the suite's adopted Framework release to qualify the combination. To recover source checkouts directly from an existing suite lock, use [suite-lock hydration](adoption.md#materialize-adopted-sources) with a dedicated directory outside the suite. Hydration reuses clean checkouts at the requested commits. If one source is temporarily unavailable, retry the same command after access is restored. If a destination contains local changes, a different revision, or an unrelated directory, use a separate checkout directory.
 
 The smoke command builds the pinned Ifx and Governance sources and supplies their assemblies to the Agentic delivery adapter. Normal .NET restore downloads third-party dependencies.
 

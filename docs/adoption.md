@@ -31,7 +31,7 @@ Use the suite's approved layout if it already has one. Portable runtime records 
 
 ## Materialize adopted sources
 
-Use `vc framework hydrate --suite-lock --suite PATH --checkouts PATH` when the working machine lacks the revisions in the suite's `framework-lock.json`. This reads and validates the existing lock and fetches its exact commits into a dedicated directory. Clean matching checkouts can be reused. Use a separate directory for dirty or mismatched checkouts. Hydration prepares source for inspection and does not change the suite baseline or satisfy approval or readiness checks.
+Use `vc framework hydrate --suite-lock --suite PATH --checkouts PATH` when the working machine lacks the revisions in the suite's `framework-lock.json`. This reads and validates the existing lock and fetches its exact commits into a dedicated directory outside the suite. Clean matching checkouts can be reused. Use a separate directory for dirty or mismatched checkouts. Hydration prepares source for inspection and does not change the suite baseline or satisfy approval or readiness checks.
 
 ## Author documents
 

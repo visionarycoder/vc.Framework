@@ -348,6 +348,8 @@ def main():
             checkouts = args.checkouts.resolve()
             require(not root.is_relative_to(checkouts) and not ROOT.resolve().is_relative_to(checkouts),
                     "Choose a dedicated checkout directory")
+            require(not args.suite_lock or not checkouts.is_relative_to(root),
+                    "Choose a checkout directory outside the suite when using --suite-lock")
             result = hydrate(checkouts, root, use_suite_lock=args.suite_lock)
         elif command == "smoke":
             require(bool(args.checkouts) != bool(args.application), "Choose --checkouts or --application")

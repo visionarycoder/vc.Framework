@@ -210,6 +210,10 @@ class Adoption(unittest.TestCase):
         suite_lock.write_text(json.dumps(lock), encoding="utf-8")
         before = snapshot(self.suite)
         self.assertIn("Suite lock differs from this Framework release", hydrate(ok=False)["error"])
+        nested = self.suite / "scratch"
+        result = hydrate(ok=False, use_suite_lock=True, destination=nested)
+        self.assertIn("outside the suite", result["error"])
+        self.assertFalse(nested.exists())
         self.assertEqual(snapshot(self.suite), before)
         self.assertEqual(fetched, list(urls.values()))
         expected_revisions[urls["governance"]] = tip
