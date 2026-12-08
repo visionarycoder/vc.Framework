@@ -12,7 +12,7 @@ vc.Framework defines a tested combination of Governance, Agentic, and Ifx for de
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
 | [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/4eb647091c7166ae51141cbfb602eb7deb0de40e) | 2.18.4 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/f23efdcdd9b27db42ac9aa701f6eb4e5ab1b89cf) | 1.10.3 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/dd9d8dbb7068fad30befca078d6d8b7b8219564e) | 1.10.3 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
 | [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/d93da50fb63b1e5ffdb947583ebf1677d867eafa) | 5.0.6 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
 
 1. [Build and verify the pinned sources](docs/distribution.md).
