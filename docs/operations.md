@@ -1,7 +1,7 @@
 ---
 title: Suite commands and evidence
 tags: [framework, adoption]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 # Suite commands and evidence
@@ -90,6 +90,26 @@ Use `upstream/agentic/runtime/qualification.md` and the adopted onboarding table
 3. The observer follows the [trace review procedure](https://github.com/visionarycoder/vc.Agentic/blob/1b63e2a8297404f55be35390daf8d613ef344a72/runtime/qualification.md#observer-handoff) and runs `vc framework qualify observe` for the batch or adds `--input PATH` for one review. External receipt workflows can use `vc framework qualify capture --input PATH` for each protected incoming receipt and its sibling evidence file. Keep failed observations for reconciliation.
 4. The TA runs `vc framework qualify freeze` after all observations are available. Obtain distinct TA and auditor decisions against the same digest.
 5. Run `vc framework qualify check`. The PM separately verifies scope, delivery records, active grants, and holds before recording readiness. Apply the published ontology prerequisite before design and validate the current evidence again before implementation. Use independent observations from the deployed configuration for live decisions.
+
+## Detect baseline drift
+
+Each suite pins the baseline component revisions in its `framework-lock.json`. When the framework baseline advances, a suite that has not been upgraded falls behind, and `validate` then fails with `Pin mismatch. Review upgrade first`. The `drift` command surfaces that state proactively, before anyone runs `validate`, by comparing the suite lock against the current framework baseline.
+
+~~~powershell
+vc framework drift --suite C:\suites\gamer
+vc framework drift --suite C:\suites\gamer --json
+~~~
+
+The result reports `drifted`, the `behind` pins, and the `current` baseline pins. The command exits non-zero when the pins differ. It is read-only and deterministic: detection and reporting only, never an automatic upgrade. The [drift workflow](../.github/workflows/drift.yml) runs this check on a schedule against each registered suite, so a superseded baseline is visible without waiting for a validate run.
+
+```mermaid
+flowchart LR
+    A[Framework baseline advances] --> B{drift check}
+    B -->|lock matches| C[drifted false, exit 0]
+    B -->|lock behind| D[drifted true, exit 1]
+    D --> E[Scheduled drift workflow surfaces the delta]
+    E --> F[Review and apply the upgrade]
+```
 
 ## Upgrade a suite
 

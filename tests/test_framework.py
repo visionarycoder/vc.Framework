@@ -325,6 +325,20 @@ class Adoption(unittest.TestCase):
         self.invoke("validate")
         self.assertEqual(json.loads(self.lock.read_bytes()), json.loads((ROOT / self.lock.name).read_bytes()))
 
+    def test_drift_detection(self):
+        self.init()
+        clean = self.invoke("drift")
+        self.assertFalse(clean["drifted"])
+        self.assertEqual(clean["behind"], {})
+        manifest = json.loads(self.lock.read_bytes())
+        manifest["repositories"]["agentic"]["revision"] = "a" * 40
+        self.lock.write_text(json.dumps(manifest), encoding="utf-8")
+        drifted = self.invoke("drift", ok=False)
+        self.assertTrue(drifted["drifted"])
+        self.assertEqual(drifted["behind"]["agentic"]["revision"], "a" * 40)
+        self.assertEqual(drifted["current"]["agentic"]["revision"],
+                         json.loads((ROOT / "framework-lock.json").read_bytes())["repositories"]["agentic"]["revision"])
+
 
 if __name__ == "__main__":
     unittest.main()

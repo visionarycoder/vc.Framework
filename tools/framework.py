@@ -316,9 +316,28 @@ def runtime(args, root):
     return subprocess.call(cmd)
 
 
+def drift_check(root):
+    """Compare a suite lock with this Framework release's baseline pins."""
+    suite_lock = file(root, LOCK)
+    require(suite_lock.is_file(), f"Missing suite lock: {suite_lock}")
+    suite = manifest(suite_lock.read_bytes())["repositories"]
+    current = manifest((ROOT / LOCK).read_bytes())["repositories"]
+    behind = {key: suite[key] for key in REPOS if suite[key] != current[key]}
+    return {"drifted": bool(behind), "behind": behind, "current": current}
+
+
+def drift_summary(result):
+    if not result["drifted"]:
+        return "drifted: false (suite lock matches the framework baseline)"
+    lines = ["drifted: true (suite lock differs from the framework baseline)"]
+    for key, pin in result["behind"].items():
+        lines.append(f"  {key}: suite {pin['revision']} -> baseline {result['current'][key]['revision']}")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="vc framework", description=__doc__)
-    parser.add_argument("command", choices=("init", "doctor", "validate", "hydrate", "upgrade", "host", "provision", "serve", "ceo", "qualify", "smoke", *HOST))
+    parser.add_argument("command", choices=("init", "doctor", "validate", "drift", "hydrate", "upgrade", "host", "provision", "serve", "ceo", "qualify", "smoke", *HOST))
     parser.add_argument("action", nargs="?")
     parser.add_argument("--suite", type=Path, default=Path.cwd())
     parser.add_argument("--name")
@@ -368,6 +387,10 @@ def main():
                                  env={k: v for k, v in os.environ.items() if not k.startswith("VC_RUNTIME_")})
             require(run.returncode == 0, "Smoke failed")
             result = {"smoke": "passed"}
+        elif command == "drift":
+            result = drift_check(root)
+            print(json.dumps(result, indent=None) if args.json else drift_summary(result))
+            return 1 if result["drifted"] else 0
         else:
             return runtime(args, root)
         print(json.dumps(result, indent=None if args.json else 2))
