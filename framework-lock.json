@@ -3,15 +3,15 @@
   "repositories": {
     "governance": {
       "repository": "visionarycoder/vc.Governance",
-      "revision": "9b17787b9c03bac6471691f831d6932005a01863"
+      "revision": "a28c9b73ea5f9a34e0fa61096576527e8b214202"
     },
     "ifx": {
       "repository": "visionarycoder/vc.Ifx",
-      "revision": "3bd2b502c48e9bab7114d5b6491984e7349da542"
+      "revision": "df1f7d0f8f51e5c095795e94b1ab5e6876667193"
     },
     "agentic": {
       "repository": "visionarycoder/vc.Agentic",
-      "revision": "1b63e2a8297404f55be35390daf8d613ef344a72"
+      "revision": "164508a4a6a0c3243750af0e2ac8752c33c1c44b"
     }
   }
 }
