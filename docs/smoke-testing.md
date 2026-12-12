@@ -1,7 +1,7 @@
 ---
 title: Framework and application smoke testing
 tags: [framework, smoke-testing, verification]
-last_updated: 2026-12-10
+last_updated: 2026-12-12
 ---
 
 # Smoke testing
@@ -31,4 +31,4 @@ The Test Architect specifies the cases and pass criteria. An independent Test De
 3. Exercise one important rejection or restart boundary and verify the resulting state.
 4. Capture candidate identity, configuration, cases, and observed results. Return nonzero on failure and clean up the environment.
 
-Run this check during development before broader integration tests. Release acceptance, UAT, and deployed-harness qualification follow the adopted Governance gates. Gamer will supply its own smoke command and evidence once the application suite is implemented.
+Run this check during development before broader integration tests. Release acceptance, UAT, and deployed-harness qualification follow the adopted Governance gates. Each implementing application suite supplies its own smoke command and evidence.
