@@ -180,7 +180,9 @@ def templates(name, governance_revision):
             "and ontology discovery separately. Record the work system and readiness receipt here through the Scribe."),
         "docs/business/ontology.md": draft(f"{name} ontology", "suite/business/ontology", "po",
             "The Product Owner approves terms after discovery. See [intake](intake.json)."),
-        WORKFLOW: (ROOT / "templates/framework.yml").read_text().replace("FRAMEWORK_REVISION", revision()).encode()
+        WORKFLOW: (ROOT / "templates/framework.yml").read_text().replace("FRAMEWORK_REVISION", revision()).encode(),
+        ".githooks/pre-commit": (ROOT / "templates/githooks/pre-commit").read_bytes(),
+        ".githooks/pre-push": (ROOT / "templates/githooks/pre-push").read_bytes()
     }
 
 
@@ -248,6 +250,10 @@ def adopt(args, root):
         for directory in (".agents", "docs/business/requirements", "docs/business/journeys", "docs/adr",
                           "docs/design/system", "docs/design/components", "docs/design/verification", "src", "tests"):
             file(root, directory).mkdir(parents=True, exist_ok=True)
+        for hook in (".githooks/pre-commit", ".githooks/pre-push"):
+            hook_path = file(root, hook)
+            if hook_path.exists():
+                os.chmod(hook_path, 0o755)
     return {"suiteId": c["suiteId"], "structure": "valid", "validationScope": "adoption-structure",
             "designApproval": "unchecked", "readiness": "unchecked",
             "framework": revision(), "changes": changes}
