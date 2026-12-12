@@ -1,0 +1,28 @@
+name: Framework baseline drift check
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Registered suite registry: vc.App.Gamer. Add further registered suites as separate checkout steps.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: visionarycoder/vc.App.Gamer
+          ref: main
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: suites/gamer
+          persist-credentials: false
+      - name: Compare the vc.App.Gamer lock to the framework baseline
+        run: python tools/framework.py drift --suite suites/gamer
