@@ -40,7 +40,7 @@ class Adoption(unittest.TestCase):
         return result
 
     def init(self):
-        return self.invoke("init", "--name", "Gamer")
+        return self.invoke("init", "--name", "example-suite")
 
     def test_empty_and_interrupted(self):
         self.invoke("validate", ok=False)
@@ -98,7 +98,7 @@ class Adoption(unittest.TestCase):
         workflow.parent.mkdir(parents=True)
         workflow.write_text("name: existing", encoding="utf-8")
         before = snapshot(self.suite)
-        self.invoke("init", "--name", "Gamer", ok=False)
+        self.invoke("init", "--name", "example-suite", ok=False)
         self.assertEqual(before, snapshot(self.suite))
 
     def test_gate_artifact_hooks_shipped(self):
@@ -305,7 +305,7 @@ class Adoption(unittest.TestCase):
         self.lock.write_text(json.dumps(manifest), encoding="utf-8")
         before = snapshot(self.suite)
         self.invoke("validate", ok=False)
-        self.invoke("init", "--name", "Gamer", ok=False)
+        self.invoke("init", "--name", "example-suite", ok=False)
         preview = self.invoke("upgrade")
         old = sha256(self.lock.read_bytes()).hexdigest()
         self.assertEqual((preview["from"], preview["to"]), (old, new))
@@ -350,6 +350,15 @@ class Adoption(unittest.TestCase):
         self.assertEqual(failed["drift"]["behind"]["agentic"]["revision"], "a" * 40)
         self.assertEqual(failed["drift"]["current"]["agentic"]["revision"],
                          json.loads((ROOT / "framework-lock.json").read_bytes())["repositories"]["agentic"]["revision"])
+
+
+class Purity(unittest.TestCase):
+    """The framework is stand-alone: no project-instance references and no machine paths."""
+
+    def test_no_project_instance_references(self):
+        run = subprocess.run([sys.executable, str(ROOT / "tools/check_purity.py")],
+                             cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode == 0, True, run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

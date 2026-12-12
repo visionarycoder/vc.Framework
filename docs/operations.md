@@ -1,7 +1,7 @@
 ---
 title: Suite commands and evidence
 tags: [framework, adoption]
-last_updated: 2026-12-11
+last_updated: 2026-12-12
 ---
 
 # Suite commands and evidence
@@ -12,7 +12,7 @@ last_updated: 2026-12-11
 
 ~~~powershell
 vc framework doctor
-vc framework init --suite . --name Gamer --json
+vc framework init --suite . --name example-suite --json
 vc framework validate --suite . --json
 ~~~
 
@@ -96,11 +96,11 @@ Use `upstream/agentic/runtime/qualification.md` and the adopted onboarding table
 Each suite pins the baseline component revisions in its `framework-lock.json`. When the framework baseline advances, a suite that has not been upgraded falls behind, and `validate` then fails with `Pin mismatch. Review upgrade first`. The `drift` command surfaces that state proactively, before anyone runs `validate`, by comparing the suite lock against the current framework baseline.
 
 ~~~powershell
-vc framework drift --suite C:\suites\gamer
-vc framework drift --suite C:\suites\gamer --json
+vc framework drift --suite <suite-root>
+vc framework drift --suite <suite-root> --json
 ~~~
 
-The result reports `drifted`, the `behind` pins, and the `current` baseline pins. The command exits non-zero when the pins differ. It is read-only and deterministic: detection and reporting only, never an automatic upgrade. The [drift workflow](../.github/workflows/drift.yml) runs this check on a schedule against each registered suite, so a superseded baseline is visible without waiting for a validate run.
+The result reports `drifted`, the `behind` pins, and the `current` baseline pins. The command exits non-zero when the pins differ. It is read-only and deterministic: detection and reporting only, never an automatic upgrade. The [drift workflow](../.github/workflows/drift.yml) runs this check on a schedule against each registered suite, so a superseded baseline is visible without waiting for a validate run. The framework repository names no suites: the workflow reads the registered suites from the `DRIFT_SUITES` repository variable (a JSON array of repository, optional ref, and path objects), so registration lives in repository settings rather than tracked content.
 
 ```mermaid
 flowchart LR
@@ -116,7 +116,7 @@ flowchart LR
 Install the candidate side by side. Follow [adoption and recovery](adoption.md) and run `vc framework upgrade --json` with the candidate. The operator authenticates the external decision, checks compatibility, pauses dispatch, reconciles effects and retains the recovery point. Supply a protected JSON file containing the preview's exact `suiteId`, `from` and `to` fields plus `decision` such as `decision/upgrade@3`. The tool checks the binding. Authenticating the decision and verifying authority remain operator responsibilities.
 
 ~~~powershell
-vc framework upgrade --apply --input C:\Protected\upgrade.json
+vc framework upgrade --apply --input <protected-path>\upgrade.json
 vc framework validate
 ~~~
 

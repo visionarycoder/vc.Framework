@@ -12,17 +12,29 @@ jobs:
   drift:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Registered suites come from the DRIFT_SUITES repository variable, set by
+        # repository administrators: a JSON array such as
+        # [{"repository": "owner/name", "ref": "main", "path": "suites/name"}].
+        # "ref" defaults to "main". The framework repository itself names no suites;
+        # registration lives in repository settings, not in tracked content. These
+        # values are administrator-controlled configuration, not untrusted event
+        # input, so their use in checkout inputs and the quoted env below is safe.
+        suite: ${{ fromJson(vars.DRIFT_SUITES) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Registered suite registry: vc.App.Gamer. Add further registered suites as separate checkout steps.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: visionarycoder/vc.App.Gamer
-          ref: main
+          repository: ${{ matrix.suite.repository }}
+          ref: ${{ matrix.suite.ref || 'main' }}
           token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
-          path: suites/gamer
+          path: ${{ matrix.suite.path }}
           persist-credentials: false
-      - name: Compare the vc.App.Gamer lock to the framework baseline
-        run: python tools/framework.py drift --suite suites/gamer
+      - name: Compare the suite lock to the framework baseline
+        env:
+          SUITE_PATH: ${{ matrix.suite.path }}
+        run: python tools/framework.py drift --suite "$SUITE_PATH"

@@ -1,7 +1,7 @@
 ---
 title: Framework agent instructions
 tags: [framework, agent-instructions]
-last_updated: 2026-12-07
+last_updated: 2026-12-12
 ---
 
 # Agent instructions
@@ -10,4 +10,4 @@ Start with [the framework overview](README.md) and [suite adoption](docs/adoptio
 
 Use vc.Governance for normative rules, vc.Agentic for agent procedures, the operator runtime and adapters, and vc.Ifx for implementation APIs. Changes to each belong with its owning repository. Follow the [baseline update procedure](docs/adoption.md#change-the-baseline) after a shared repository change merges.
 
-vc.App.Gamer is the implementing application suite. Its design, work records, runtime deployment and qualification belong in its repository. Framework validation runs independently of that application.
+vc.Framework is the stand-alone governance framework root. It points to vc.Governance, vc.Agentic, and vc.Ifx through [framework-lock.json](framework-lock.json) and defines the best practices so a consuming application suite knows how to construct the application. It contains no implementation of any consuming project and no references to specific project instances; examples and templates use hypothetical names only. An implementing application suite owns its design, work records, runtime deployment, and qualification in its own repository, and framework validation runs independently of any application. Do not add project-instance references, machine-specific absolute paths, or domain-specific implementation content to this repository or to the component repositories.

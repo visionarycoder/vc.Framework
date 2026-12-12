@@ -671,8 +671,8 @@ def client_layers(folder):
         '<OutputType>Exe</OutputType></PropertyGroup></Project>')
     (folder / "Program.cs").write_text("""
 using static vc.Ifx.Roslyn.Analyzers.Helpers.ProjectAnalyzer;
-var client = GetLayer("Client.Gamer.Blazor");
-foreach (var target in new[] { "Access.Game.Contract", "Manager.Game.Contract" })
+var client = GetLayer("Client.Example.Blazor");
+foreach (var target in new[] { "Access.Example.Contract", "Manager.Example.Contract" })
     System.Console.WriteLine(IsLayerDependencyAllowed(client, GetLayer(target)));
 """)
     command("dotnet", "build", "-m:1", "-p:NuGetAudit=false", cwd=folder)
