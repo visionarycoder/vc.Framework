@@ -339,6 +339,18 @@ class Adoption(unittest.TestCase):
         self.assertEqual(drifted["current"]["agentic"]["revision"],
                          json.loads((ROOT / "framework-lock.json").read_bytes())["repositories"]["agentic"]["revision"])
 
+    def test_validate_reports_machine_readable_drift(self):
+        self.init()
+        manifest = json.loads(self.lock.read_bytes())
+        manifest["repositories"]["agentic"]["revision"] = "a" * 40
+        self.lock.write_text(json.dumps(manifest), encoding="utf-8")
+        failed = self.invoke("validate", ok=False)
+        self.assertIn("Pin mismatch", failed["error"])
+        self.assertTrue(failed["drift"]["drifted"])
+        self.assertEqual(failed["drift"]["behind"]["agentic"]["revision"], "a" * 40)
+        self.assertEqual(failed["drift"]["current"]["agentic"]["revision"],
+                         json.loads((ROOT / "framework-lock.json").read_bytes())["repositories"]["agentic"]["revision"])
+
 
 if __name__ == "__main__":
     unittest.main()

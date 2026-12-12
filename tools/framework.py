@@ -27,6 +27,14 @@ def require(condition, message):
         raise ValueError(message)
 
 
+class PinMismatchError(ValueError):
+    """Suite lock drifted from the baseline; carries the machine-readable drift signal (GOV-04)."""
+
+    def __init__(self, drift):
+        self.drift = drift
+        super().__init__("Pin mismatch. Review upgrade first")
+
+
 def encode(data):
     return (json.dumps(data, indent=2) + "\n").encode()
 
@@ -220,7 +228,8 @@ def adopt(args, root):
         write(lock, target)
         return {**change, "requalificationRequired": True}
     if lock.exists():
-        require(manifest(lock.read_bytes()) == pins, "Pin mismatch. Review upgrade first")
+        if manifest(lock.read_bytes()) != pins:
+            raise PinMismatchError(drift_check(root))
     ignore = file(root, ".gitignore")
     rules = ignore.read_bytes() if ignore.exists() else b""
     if IGNORE.encode() not in rules.splitlines():
@@ -395,6 +404,9 @@ def main():
             return runtime(args, root)
         print(json.dumps(result, indent=None if args.json else 2))
         return 0
+    except PinMismatchError as error:
+        print(json.dumps({"error": str(error), "drift": error.drift}))
+        return 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
         print(json.dumps({"error": str(error)}))
         return 1
