@@ -101,6 +101,15 @@ class Adoption(unittest.TestCase):
         self.invoke("init", "--name", "Gamer", ok=False)
         self.assertEqual(before, snapshot(self.suite))
 
+    def test_gate_artifact_hooks_shipped(self):
+        self.init()
+        for name in (".githooks/pre-commit", ".githooks/pre-push"):
+            hook = self.suite / name
+            source = hook.read_text(encoding="utf-8")
+            self.assertTrue(source.startswith("#!"), name)
+            compile(source, name, "exec")
+            self.assertTrue(os.access(hook, os.X_OK), name)
+
     def test_readiness_and_schema(self):
         self.init()
         validation = self.invoke("validate")

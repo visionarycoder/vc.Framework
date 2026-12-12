@@ -1,7 +1,7 @@
 ---
 title: Adopt vc.Framework in an application suite
 tags: [framework, adoption]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
 # Adopt the framework in an application suite
@@ -26,12 +26,39 @@ Start with the [distribution](distribution.md) and [command guide](operations.md
 | `docs/design/components/` | AA-owned Detailed Designs with links to contract source and Surface Area records |
 | `docs/design/verification/` | TA-owned verification design and evidence references |
 | `docs/adr/` | Architectural decisions and technical decisions linked from affected designs |
+| `.githooks/` | Pre-commit and pre-push gate-artifact checks. Enable once per clone with `git config core.hooksPath .githooks`. |
 
 Use the suite's approved layout if it already has one. Portable runtime records reference architectural artifacts by address, revision, and digest. Keep operational SQLite databases and private runtime context on the authorized host.
 
 ## Materialize adopted sources
 
 Use `vc framework hydrate --suite-lock --suite PATH --checkouts PATH` when the working machine lacks the revisions in the suite's `framework-lock.json`. This reads and validates the existing lock and fetches its exact commits into a dedicated directory outside the suite. Clean matching checkouts can be reused. Use a separate directory for dirty or mismatched checkouts. Hydration prepares source for inspection and does not change the suite baseline or satisfy approval or readiness checks.
+
+## Gate-artifact hooks
+
+`init` ships `.githooks/pre-commit` and `.githooks/pre-push` in the suite. `pre-commit` validates the staged delivery gate artifacts and `pre-push` validates every gate artifact in the suite. Both parse `scope.json`, `delivery.json`, `control.json`, `change-set.lsi.json`, and `intake.json`, and block the operation when the JSON is malformed. The hooks are local defense-in-depth: they are bypassable with `--no-verify` and are never server-enforced. Authoritative delivery-gate enforcement runs in suite CI and the protected runtime.
+
+Enable the hooks once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+```mermaid
+flowchart TD
+    C[git commit] --> H{pre-commit hook}
+    H -->|staged gate artifacts well-formed| P[commit proceeds]
+    H -->|malformed JSON| F[commit blocked]
+    U[git push] --> PH{pre-push hook}
+    PH -->|gate artifacts well-formed| PU[push proceeds]
+    PH -->|malformed JSON| PF[push blocked]
+    P -.-> G[suite CI delivery gate]
+    PU -.-> G
+    G -.-> R[protected runtime validator]
+```
+
+> [!note] Hook scope
+> The hooks check JSON well-formedness of gate artifacts only. They do not replace the Governance Validator, schema checks, or approval enforcement, which remain in suite CI and the protected runtime.
 
 ## Author documents
 

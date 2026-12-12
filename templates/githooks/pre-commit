@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""GOV-01B pre-commit hook: structural gate-artifact check (defense-in-depth).
+
+Validates JSON well-formedness of staged delivery/gate artifacts so a malformed
+artifact cannot be committed. Git hooks are local and bypassable (--no-verify)
+and are not server-enforced; authoritative delivery-gate enforcement runs in
+suite CI (the delivery-gate workflow) and the Agentic runtime.
+
+Activate once per clone:  git config core.hooksPath .githooks
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+GATE_ARTIFACTS = {"scope.json", "delivery.json", "control.json",
+                  "change-set.lsi.json", "intake.json"}
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+
+
+def main():
+    repo = git(".", "rev-parse", "--show-toplevel").stdout.strip()
+    if not repo:
+        return 0
+    staged = git(repo, "diff", "--cached", "--name-only", "--diff-filter=ACM").stdout.splitlines()
+    targets = [n for n in staged if n.endswith(".json") and Path(n).name in GATE_ARTIFACTS]
+    failures, checked = [], 0
+    for name in targets:
+        blob = git(repo, "show", ":" + name)
+        if blob.returncode != 0:
+            continue
+        try:
+            json.loads(blob.stdout)
+            checked += 1
+        except ValueError as error:
+            failures.append(name + ": " + str(error))
+    if failures:
+        print("pre-commit: gate-artifact check FAILED", file=sys.stderr)
+        for line in failures:
+            print("  " + line, file=sys.stderr)
+        print("  Fix the artifact(s), or bypass with git commit --no-verify (not recommended).",
+              file=sys.stderr)
+        return 1
+    if checked:
+        print("pre-commit: %d staged gate artifact(s) well-formed." % checked)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
