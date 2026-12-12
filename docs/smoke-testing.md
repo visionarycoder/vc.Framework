@@ -8,7 +8,7 @@ last_updated: 2026-12-12
 
 ## Framework integration
 
-Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/3bd2b502c48e9bab7114d5b6491984e7349da542/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json).
+Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/df1f7d0f8f51e5c095795e94b1ab5e6876667193/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json).
 
 From the framework checkout:
 
