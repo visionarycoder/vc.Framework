@@ -112,6 +112,19 @@ flowchart LR
     E --> F[Review and apply the upgrade]
 ```
 
+## Re-validate on a cadence
+
+The scheduled drift check limits how long a superseded baseline persists undetected. The cadence below keeps re-validation a standing obligation instead of a reaction to a failed `validate`.
+
+| Trigger | Action | Owner |
+| --- | --- | --- |
+| Weekly schedule, Monday 06:00 UTC | The [drift workflow](../.github/workflows/drift.yml) checks every registered suite | The repository administrator keeps the `DRIFT_SUITES` variable current |
+| On adopting a new framework baseline | Preview with `drift`, then follow [Upgrade a suite](#upgrade-a-suite) | Operator |
+| After an interrupted upgrade or a pin-mismatch CI failure | Run `drift`, reconcile against the recovery archive, then resume | Operator |
+| After a baseline change alters the qualified release | Full requalification per [Qualify an installation](#qualify-an-installation) | TA and auditor |
+
+Register each adopted suite in `DRIFT_SUITES`; an unregistered suite is not covered by the schedule. `validate` pairs its pin-mismatch error with the machine-readable `drift` result, so watchers and CI can branch on it without parsing prose. A drift finding fails `validate` until the [upgrade](#upgrade-a-suite) is applied or the CEO records a different direction; that procedure pauses dispatch and preserves the recovery point. Run `validate` on demand at any time — it is read-only and deterministic. The weekly check is the detection backstop, not a substitute for the qualification obligations above.
+
 ## Upgrade a suite
 
 Install the candidate side by side. Follow [adoption and recovery](adoption.md) and run `vc framework upgrade --json` with the candidate. The operator authenticates the external decision, checks compatibility, pauses dispatch, reconciles effects and retains the recovery point. Supply a protected JSON file containing the preview's exact `suiteId`, `from` and `to` fields plus `decision` such as `decision/upgrade@3`. The tool checks the binding. Authenticating the decision and verifying authority remain operator responsibilities.
