@@ -1,12 +1,13 @@
 """Black-box checks against the source CLI or an installed vc tool."""
 
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
 from io import StringIO
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -41,6 +42,30 @@ class Adoption(unittest.TestCase):
 
     def init(self):
         return self.invoke("init", "--name", "example-suite")
+
+    def framework_revision(self):
+        stamp = ROOT / "revision.txt"
+        return stamp.read_text().strip() if stamp.exists() else subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+
+    def decision_file(self, **overrides):
+        payload = {"suiteId": json.loads((self.suite / "framework.json").read_bytes())["suiteId"],
+                   "framework": self.framework_revision(),
+                   "decision": "decision/uninstall@1"}
+        payload.update(overrides)
+        path = self.suite.parent / "uninstall-decision.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        self.addCleanup(path.unlink, missing_ok=True)
+        return str(path)
+
+    def runtime_home(self, state):
+        home = self.suite.parent / "runtime home"
+        home.mkdir(exist_ok=True)
+        with closing(sqlite3.connect(home / "runtime.db")) as con:
+            con.execute("CREATE TABLE IF NOT EXISTS runtime(id INTEGER PRIMARY KEY, snapshot TEXT)")
+            con.execute("INSERT OR REPLACE INTO runtime VALUES(1, ?)", (json.dumps(state),))
+            con.commit()
+        self.env["VC_RUNTIME_HOME"] = str(home)
 
     def test_empty_and_interrupted(self):
         self.invoke("validate", ok=False)
@@ -350,6 +375,123 @@ class Adoption(unittest.TestCase):
         self.assertEqual(failed["drift"]["behind"]["agentic"]["revision"], "a" * 40)
         self.assertEqual(failed["drift"]["current"]["agentic"]["revision"],
                          json.loads((ROOT / "framework-lock.json").read_bytes())["repositories"]["agentic"]["revision"])
+
+    def test_uninstall_removes_framework_and_preserves_suite_content(self):
+        requirement = self.suite / "docs/business/requirements/board/game.md"
+        requirement.parent.mkdir(parents=True)
+        requirement.write_bytes(b"# Game\r\n\r\nPreserve this.\r\n")
+        source = self.suite / "src" / "game.cs"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"// game\r\n")
+        self.init()
+        suite_id = json.loads((self.suite / "framework.json").read_bytes())["suiteId"]
+        agents_before = (self.suite / "AGENTS.md").read_bytes()
+        gitignore_before = (self.suite / ".gitignore").read_bytes()
+        result = self.invoke("uninstall", "--input", self.decision_file())
+        self.assertEqual(result["structure"], "uninstalled")
+        self.assertEqual(result["suiteId"], suite_id)
+        for name in ("framework.json", "framework-lock.json", "AGENTS.md", "docs/design/README.md",
+                     "docs/plan/status.md", "docs/business/ontology.md",
+                     ".github/workflows/framework.yml", ".githooks/pre-commit", ".githooks/pre-push"):
+            self.assertFalse((self.suite / name).exists(), name)
+        self.assertEqual(result["removed"], sorted(result["removed"]))
+        for name in ("framework.json", "framework-lock.json", "AGENTS.md"):
+            self.assertIn(name, result["removed"])
+        # Suite-owned content survives byte-for-byte, including the intake index.
+        self.assertEqual(requirement.read_bytes(), b"# Game\r\n\r\nPreserve this.\r\n")
+        self.assertEqual(source.read_bytes(), b"// game\r\n")
+        self.assertTrue((self.suite / "docs/business/intake.json").is_file())
+        # Removed bytes are archived for recovery under docs/plan/uninstall/<revision>.
+        archived = self.suite / result["archived"]
+        record = json.loads((archived / "record.json").read_bytes())
+        self.assertEqual(record["suiteId"], suite_id)
+        self.assertEqual(record["decision"], "decision/uninstall@1")
+        self.assertEqual(result["decision"], "decision/uninstall@1")
+        self.assertEqual(result["host"], "absent")
+        self.assertEqual({entry["path"] for entry in record["files"]}, set(result["removed"]))
+        for entry in record["files"]:
+            self.assertEqual(sha256((archived / entry["path"]).read_bytes()).hexdigest(), entry["sha256"])
+        self.assertEqual((archived / "AGENTS.md").read_bytes(), agents_before)
+        self.assertEqual((archived / ".gitignore").read_bytes(), gitignore_before)
+        # The framework ignore rule was the only rule, so .gitignore is removed.
+        self.assertEqual(result["gitignore"], "reverted")
+        self.assertFalse((self.suite / ".gitignore").exists())
+
+    def test_uninstall_preserves_suite_ignore_rules(self):
+        (self.suite / ".gitignore").write_bytes(b"local-only/\n")
+        self.init()
+        self.assertIn("/.agentic/local/", (self.suite / ".gitignore").read_text())
+        result = self.invoke("uninstall", "--input", self.decision_file())
+        self.assertEqual(result["gitignore"], "reverted")
+        remaining = (self.suite / ".gitignore").read_text()
+        self.assertIn("local-only/", remaining)
+        self.assertNotIn("/.agentic/local/", remaining)
+
+    def test_uninstall_requires_initialized_suite(self):
+        failure = self.invoke("uninstall", ok=False)
+        self.assertIn("Suite not initialized", failure["error"])
+        self.assertEqual(snapshot(self.suite), {})
+        failure = self.invoke("validate", ok=False)
+        self.assertIn("Suite not initialized", failure["error"])
+
+    def test_uninstall_requires_bound_external_decision(self):
+        self.init()
+        before = snapshot(self.suite)
+        failure = self.invoke("uninstall", ok=False)
+        self.assertIn("External decision required", failure["error"])
+        inside = self.suite / "decision.json"
+        inside.write_text(json.dumps({"suiteId": "00000000-0000-0000-0000-000000000000",
+                                      "framework": self.framework_revision(),
+                                      "decision": "decision/uninstall@1"}), encoding="utf-8")
+        failure = self.invoke("uninstall", "--input", str(inside), ok=False)
+        self.assertIn("External decision required", failure["error"])
+        inside.unlink()
+        for overrides in ({"suiteId": "00000000-0000-0000-0000-000000000000"},
+                          {"framework": "0" * 40}, {"decision": "decision/uninstall@0"}):
+            failure = self.invoke("uninstall", "--input", self.decision_file(**overrides), ok=False)
+            self.assertIn("Decision mismatch", failure["error"])
+        self.assertEqual(before, snapshot(self.suite))
+
+    def test_uninstall_host_guard_blocks_active_host(self):
+        self.init()
+        self.runtime_home({"state": "running", "jobs": {"job-1": {"state": "running"}}})
+        before = snapshot(self.suite)
+        failure = self.invoke("uninstall", "--input", self.decision_file(), ok=False)
+        self.assertIn("Host is active", failure["error"])
+        self.assertEqual(before, snapshot(self.suite))
+        result = self.invoke("uninstall", "--input", self.decision_file(), "--force")
+        self.assertEqual(result["structure"], "uninstalled")
+        self.assertEqual(result["host"], "overridden")
+
+    def test_uninstall_host_guard_blocks_inflight_jobs(self):
+        self.init()
+        self.runtime_home({"state": "stopped", "jobs": {"job-1": {"state": "running"}}})
+        failure = self.invoke("uninstall", "--input", self.decision_file(), ok=False)
+        self.assertIn("Host is active", failure["error"])
+        self.assertTrue((self.suite / "framework.json").is_file())
+
+    def test_uninstall_host_guard_passes_when_stopped(self):
+        self.init()
+        self.runtime_home({"state": "stopped", "jobs": {}})
+        result = self.invoke("uninstall", "--input", self.decision_file())
+        self.assertEqual(result["host"], "stopped")
+        self.assertEqual(result["structure"], "uninstalled")
+
+    def test_uninstall_host_guard_fails_closed_on_unreadable_state(self):
+        self.init()
+        home = self.suite.parent / "runtime home"
+        home.mkdir()
+        (home / "runtime.db").write_bytes(b"not a database")
+        self.env["VC_RUNTIME_HOME"] = str(home)
+        failure = self.invoke("uninstall", "--input", self.decision_file(), ok=False)
+        self.assertIn("Cannot confirm host state", failure["error"])
+        result = self.invoke("uninstall", "--input", self.decision_file(), "--force")
+        self.assertEqual(result["host"], "overridden")
+
+    def test_force_requires_uninstall(self):
+        self.init()
+        failure = self.invoke("validate", "--force", ok=False)
+        self.assertIn("--force requires uninstall", failure["error"])
 
 
 class Purity(unittest.TestCase):

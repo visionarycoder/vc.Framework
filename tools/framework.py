@@ -1,5 +1,6 @@
 """Stage a suite or invoke its protected deployment. Python 3.10+."""
 import argparse
+from contextlib import closing
 from datetime import date
 import hashlib
 import json
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -20,6 +22,10 @@ WORKFLOW = ".github/workflows/framework.yml"
 IGNORE = "/.agentic/local/"
 HOST = ("start", "pause", "resume", "restart", "stop", "status")
 REPOS = {"governance": "Governance", "agentic": "Agentic", "ifx": "Ifx"}
+STAGE = "framework-stage.json"
+# Framework-staged guidance, workflow and hook files. Must match the templates() keys.
+STAGING = frozenset({WORKFLOW, ".githooks/pre-commit", ".githooks/pre-push", "AGENTS.md",
+                     "docs/design/README.md", "docs/plan/status.md", "docs/business/ontology.md"})
 
 
 def require(condition, message):
@@ -199,6 +205,7 @@ def adopt(args, root):
     pins = manifest(target)
     lock, cfg = file(root, LOCK), file(root, CONFIG)
     init = args.command == "init"
+    require(init or cfg.exists(), "Suite not initialized")
     if cfg.exists() or not init:
         c = config(cfg.read_bytes())
         require(not args.name or args.name == c["name"], "Suite name conflicts with existing identity")
@@ -344,9 +351,88 @@ def drift_summary(result):
     return "\n".join(lines)
 
 
+def host_guard(args):
+    """Read-only deployment-host check for uninstall. Passes when no runtime home
+    is configured or the host is confirmed stopped; otherwise fails closed unless
+    --force is given. Returns an audit label for the result record."""
+    home = os.environ.get("VC_RUNTIME_HOME")
+    db = Path(home).resolve() / "runtime.db" if home else None
+    if db is None or not db.is_file():
+        return "absent"
+    state, readable = None, True
+    try:
+        with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=5)) as con:
+            row = con.execute("SELECT snapshot FROM runtime WHERE id=1").fetchone()
+        state = json.loads(row[0]) if row else None
+    except (sqlite3.Error, OSError, ValueError):
+        readable = False
+    if not readable or state is None:
+        require(args.force, "Cannot confirm host state; stop the host or pass --force")
+        return "overridden"
+    active = state.get("state") != "stopped" or any(
+        job.get("state") == "running" for job in state.get("jobs", {}).values())
+    if active:
+        require(args.force, "Host is active; stop the host first or pass --force")
+        return "overridden"
+    return "stopped"
+
+
+def uninstall(args, root):
+    """Remove the Framework footprint from an initialized suite under an authorized
+    external decision, archiving every removed byte for recovery. Suite-owned content
+    (source, tests, requirements, their intake index, designs and architecture
+    decisions) and all delivery evidence are never removed. Lifecycle counterpart
+    to init."""
+    cfg = file(root, CONFIG)
+    require(cfg.exists(), "Suite not initialized. Nothing to uninstall")
+    c = config(cfg.read_bytes())
+    current = revision()
+    binding = {"suiteId": c["suiteId"], "framework": current}
+    require(args.input and not args.input.resolve().is_relative_to(root), "External decision required")
+    decision = json.loads(args.input.read_bytes(), object_pairs_hook=unique)
+    require(all(decision[key] == value for key, value in binding.items()) and
+            re.fullmatch(r"[a-zA-Z0-9./-]+@[1-9][0-9]*", decision["decision"]), "Decision mismatch")
+    host = host_guard(args)
+    prior = {}
+    for name in sorted(STAGING | {CONFIG, LOCK, STAGE}):
+        path = file(root, name)
+        if path.is_file():
+            prior[name] = path.read_bytes()
+    ignore = file(root, ".gitignore")
+    ignore_prior = ignore.read_bytes() if ignore.is_file() else None
+    ignore_lines = ignore_prior.splitlines() if ignore_prior is not None else []
+    revert_rule = IGNORE.encode() in ignore_lines
+    # Archive every removed or rewritten byte set before changing the suite so the
+    # operation stays recoverable. Prior bytes keep their suite-relative paths and
+    # the decision reference is recorded with them, mirroring the upgrade archive.
+    archive = file(root, "docs/plan/uninstall/" + current)
+    record = encode({"suiteId": c["suiteId"], "frameworkRevision": current,
+                     "decision": decision["decision"],
+                     "files": [{"path": name, "sha256": digest(data)} for name, data in sorted(prior.items())]})
+    record_path = archive / "record.json"
+    require(not record_path.exists() or record_path.read_bytes() == record, "Conflicting uninstall history")
+    for name, data in prior.items():
+        write(archive / name, data)
+    if revert_rule:
+        write(archive / ".gitignore", ignore_prior)
+    write(record_path, record)
+    for name in prior:
+        file(root, name).unlink()
+    if revert_rule:
+        kept = [line for line in ignore_lines if line != IGNORE.encode()]
+        if kept:
+            write(ignore, b"\n".join(kept) + b"\n")
+        else:
+            ignore.unlink()
+    return {"suiteId": c["suiteId"], "structure": "uninstalled", "framework": current,
+            "decision": decision["decision"], "host": host,
+            "removed": sorted(prior), "archived": archive.relative_to(root).as_posix(),
+            "gitignore": "reverted" if revert_rule else "untouched"}
+
+
 def main():
     parser = argparse.ArgumentParser(prog="vc framework", description=__doc__)
-    parser.add_argument("command", choices=("init", "doctor", "validate", "drift", "hydrate", "upgrade", "host", "provision", "serve", "ceo", "qualify", "smoke", *HOST))
+    parser.add_argument("command", choices=("init", "doctor", "validate", "drift", "hydrate", "upgrade", "uninstall", "host", "provision", "serve", "ceo", "qualify", "smoke", *HOST))
     parser.add_argument("action", nargs="?")
     parser.add_argument("--suite", type=Path, default=Path.cwd())
     parser.add_argument("--name")
@@ -357,6 +443,7 @@ def main():
     parser.add_argument("--suite-lock", action="store_true", help="Hydrate using the adopted suite lock")
     parser.add_argument("--application", type=Path, help="Explicit executable for a disposable application smoke test")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--force", action="store_true", help="Proceed past the uninstall host-state guard")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     if args.command == "init" and not args.name and not args.json and sys.stdin.isatty() and not (args.suite / CONFIG).exists():
@@ -367,6 +454,7 @@ def main():
         require(sys.version_info >= (3, 10), "Requires Python 3.10+")
         require(not args.action or command in ("host", "ceo", "qualify"), "Unexpected action")
         require(not args.apply or command == "upgrade", "--apply requires upgrade")
+        require(not args.force or command == "uninstall", "--force requires uninstall")
         require(not args.suite_lock or command == "hydrate", "--suite-lock requires hydrate")
         require(not (args.role or args.once) or command == "serve", "Service options require serve")
         if command == "doctor":
@@ -400,6 +488,8 @@ def main():
             result = drift_check(root)
             print(json.dumps(result, indent=None) if args.json else drift_summary(result))
             return 1 if result["drifted"] else 0
+        elif command == "uninstall":
+            result = uninstall(args, root)
         else:
             return runtime(args, root)
         print(json.dumps(result, indent=None if args.json else 2))
