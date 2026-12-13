@@ -1,7 +1,7 @@
 ---
 title: Suite commands and evidence
 tags: [framework, adoption]
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # Suite commands and evidence
@@ -44,6 +44,7 @@ Use the [source build guide](distribution.md) for protected paths. Set `VC_RUNTI
 | `hydrate --checkouts PATH` | Materialize the release's exact upstream commits in a dedicated directory. Reuse clean matching checkouts. |
 | `hydrate --suite-lock --suite PATH --checkouts PATH` | Fetch the exact upstream commits from the suite's adopted lock into a dedicated directory outside the suite. Preserve the suite and its lock. |
 | `upgrade` | Preview a candidate baseline without changing the suite. |
+| `uninstall` | Remove the Framework footprint from an initialized suite under an authorized decision and archive the removed bytes. Suite content and evidence are preserved. |
 
 Exit 0 indicates command success. Invalid requests or failed checks return nonzero. Use `--json` for compact results. Invocation syntax errors go to standard error. Starting the host changes its lifecycle state. The operator runs each service independently and protects the direct alert route.
 
@@ -121,3 +122,17 @@ vc framework validate
 ~~~
 
 The previous lock bytes and decision reference are archived under `docs/plan/upgrades/`. The generated workflow changes first, then the lock is replaced atomically. If interrupted before replacement, rerun the same approved request. If the target lock is already present, validate and reconcile against the archive before continuing. Custom workflow changes require explicit reconciliation. Stop and rebind the protected host as required, repeat qualification and obtain new decisions before dispatch. Restore only an approved compatible checkpoint and matching source revisions.
+
+## Uninstall a suite
+
+`vc framework uninstall --suite PATH --input <protected-path>\decision.json` removes the Framework footprint from an initialized suite under an authorized decision, following the same binding pattern as the upgrade above. The decision file lives outside the suite and carries the suite UUID, the exact framework revision that will execute the command, and a decision reference:
+
+~~~json
+{"suiteId": "<suite UUID>", "framework": "<40-character revision>", "decision": "decision/uninstall@1"}
+~~~
+
+The tool checks the binding and the reference format. A missing, internal or mismatched decision refuses and changes nothing. The archived record carries the decision reference, mirroring the upgrade archive.
+
+When `VC_RUNTIME_HOME` names a runtime with a `runtime.db`, uninstall additionally requires the deployment host to be confirmed stopped: no active state and no in-flight assignments. An unreadable state fails closed. `--force` overrides only this guard, never the decision requirement. The command then deletes the staged guidance drafts, the generated CI workflow, the gate-artifact hooks and the suite's `framework.json`, `framework-lock.json` and staging manifest, and reverts the private runtime exclusion rule it appended.
+
+Suite-owned content — source, tests, requirements, the intake index, designs and architecture decisions — and all delivery evidence, decisions and prior archives are never removed: evidence outlives the scaffold. Before anything is removed, every removed or rewritten byte set is archived under `docs/plan/uninstall/<framework-revision>/` with a `record.json` manifest, so the operation is recoverable. Delete that archive directory to discard the recovery copies. An archive that already records different bytes or a different decision for the same revision is refused; reconcile it before continuing. Uninstall is the lifecycle counterpart to initialization: afterwards `validate` reports the suite uninitialized and a fresh `init` re-stages the scaffold. A suite that was never initialized is refused and nothing changes.
