@@ -12,6 +12,10 @@
     "agentic": {
       "repository": "visionarycoder/vc.Agentic",
       "revision": "164508a4a6a0c3243750af0e2ac8752c33c1c44b"
+    },
+    "lingua": {
+      "repository": "visionarycoder/vc.Lingua",
+      "revision": "94c9d367912f5ad0f85266fe2998943f938367ec"
     }
   }
 }

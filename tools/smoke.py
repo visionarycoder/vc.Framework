@@ -33,7 +33,9 @@ def main():
     parser.add_argument("--checkouts", type=Path, required=True)
     args = parser.parse_args()
     baseline = json.loads((ROOT / "framework-lock.json").read_text(encoding="utf-8"))
-    if baseline["schemaVersion"] != 1 or set(baseline["repositories"]) != set(COMPONENTS):
+    # COMPONENTS is the buildable, tested combination. The lock may pin additional
+    # components that are not built or run here (e.g. lingua, the agent language spec).
+    if baseline["schemaVersion"] != 1 or not set(COMPONENTS).issubset(set(baseline["repositories"])):
         raise SystemExit("Unsupported framework manifest")
     paths = {key: (args.checkouts / key).resolve() for key in COMPONENTS}
     for key, path in paths.items():
