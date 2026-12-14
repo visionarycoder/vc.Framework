@@ -27,7 +27,7 @@ jobs:
           import re
           with open("framework-lock.json", encoding="utf-8") as manifest:
               repos = json.load(manifest)["repositories"]
-          expected = {"governance": "vc.Governance", "ifx": "vc.Ifx", "agentic": "vc.Agentic"}
+          expected = {"governance": "vc.Governance", "ifx": "vc.Ifx", "agentic": "vc.Agentic", "lingua": "vc.Lingua"}
           for key, repo in expected.items():
               if repos[key]["repository"] != f"visionarycoder/{repo}" or not re.fullmatch(r"[0-9a-f]{40}", repos[key]["revision"]):
                   raise SystemExit(f"Invalid manifest entry: {key}")
