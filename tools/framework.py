@@ -21,7 +21,7 @@ INTAKE = "docs/business/intake.json"
 WORKFLOW = ".github/workflows/framework.yml"
 IGNORE = "/.agentic/local/"
 HOST = ("start", "pause", "resume", "restart", "stop", "status")
-REPOS = {"governance": "Governance", "agentic": "Agentic", "ifx": "Ifx"}
+REPOS = {"governance": "Governance", "agentic": "Agentic", "ifx": "Ifx", "lingua": "Lingua"}
 STAGE = "framework-stage.json"
 # Framework-staged guidance, workflow and hook files. Must match the templates() keys.
 STAGING = frozenset({WORKFLOW, ".githooks/pre-commit", ".githooks/pre-push", "AGENTS.md",

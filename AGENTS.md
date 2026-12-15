@@ -1,13 +1,13 @@
 ---
 title: Framework agent instructions
 tags: [framework, agent-instructions]
-last_updated: 2026-12-12
+last_updated: 2026-12-14
 ---
 
 # Agent instructions
 
 Start with [the framework overview](README.md) and [suite adoption](docs/adoption.md). This repository owns the cross-repository integration baseline and its verification. When updating Markdown, follow the [document authoring guidance](docs/adoption.md#author-documents). Use [framework-lock.json](framework-lock.json) to identify the exact adopted revisions.
 
-Use vc.Governance for normative rules, vc.Agentic for agent procedures, the operator runtime and adapters, and vc.Ifx for implementation APIs. Changes to each belong with its owning repository. Follow the [baseline update procedure](docs/adoption.md#change-the-baseline) after a shared repository change merges.
+Use vc.Governance for normative rules, vc.Agentic for agent procedures, the operator runtime and adapters, vc.Ifx for implementation APIs, and vc.Lingua for agent communication language. Changes to each belong with its owning repository. Follow the [baseline update procedure](docs/adoption.md#change-the-baseline) after a shared repository change merges.
 
-vc.Framework is the stand-alone governance framework root. It points to vc.Governance, vc.Agentic, and vc.Ifx through [framework-lock.json](framework-lock.json) and defines the best practices so a consuming application suite knows how to construct the application. It contains no implementation of any consuming project and no references to specific project instances; examples and templates use hypothetical names only. An implementing application suite owns its design, work records, runtime deployment, and qualification in its own repository, and framework validation runs independently of any application. Do not add project-instance references, machine-specific absolute paths, or domain-specific implementation content to this repository or to the component repositories.
+vc.Framework is the stand-alone governance framework root. It points to vc.Governance, vc.Agentic, vc.Ifx, and vc.Lingua through [framework-lock.json](framework-lock.json) and defines the best practices so a consuming application suite knows how to construct the application. It contains no implementation of any consuming project and no references to specific project instances; examples and templates use hypothetical names only. An implementing application suite owns its design, work records, runtime deployment, and qualification in its own repository, and framework validation runs independently of any application. Do not add project-instance references, machine-specific absolute paths, or domain-specific implementation content to this repository or to the component repositories.

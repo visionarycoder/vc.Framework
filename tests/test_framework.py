@@ -182,14 +182,14 @@ class Adoption(unittest.TestCase):
         bundle = workspace / "remote.bundle"
         git(seed, "bundle", "create", bundle, "--all")
         urls = {key: f"https://github.com/visionarycoder/vc.{name}.git"
-                for key, name in {"governance": "Governance", "agentic": "Agentic", "ifx": "Ifx"}.items()}
+                for key, name in {"governance": "Governance", "agentic": "Agentic", "ifx": "Ifx", "lingua": "Lingua"}.items()}
         lock = {"schemaVersion": 1, "repositories": {
             key: {"repository": url.removeprefix("https://github.com/").removesuffix(".git"),
                   "revision": pinned} for key, url in urls.items()}}
         lock_path = workspace / "framework-lock.json"
         lock_path.write_text(json.dumps(lock), encoding="utf-8")
         native_git = cli.hydrate_git
-        available = {urls["governance"], urls["agentic"]}
+        available = {urls["governance"], urls["agentic"], urls["lingua"]}
         fetched = []
         expected_revisions = dict.fromkeys(urls.values(), pinned)
 
