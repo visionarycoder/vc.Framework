@@ -12,9 +12,9 @@ vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingu
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/a28c9b73ea5f9a34e0fa61096576527e8b214202) | 0.4.0 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/164508a4a6a0c3243750af0e2ac8752c33c1c44b) | 0.2.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
-| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/df1f7d0f8f51e5c095795e94b1ab5e6876667193) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/f1a2084b3fd6724376df6baed089d738bd12aa33) | 0.7.0 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/4eec675de76a7b3e4e43be2d8a8f713e3310c3d7) | 0.2.1 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/9aab3567082367c04168e1718934f73a6dc0cb31) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
 | [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/512c1e513420a2b84f781bc45f8696418c757d8f) | 0.1.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, software ontology, and Human and Wire lexicons |
 
 1. [Build and verify the pinned sources](docs/distribution.md).
