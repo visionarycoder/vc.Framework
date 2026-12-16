@@ -1,7 +1,7 @@
 ---
 title: Framework and application smoke testing
 tags: [framework, smoke-testing, verification]
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # Smoke testing
@@ -19,6 +19,32 @@ python tools/smoke.py --checkouts <common-checkout-directory>
 The command verifies the pins, builds the Governance Validator and Ifx runtime, and builds the Agentic delivery adapter against those binaries. The delivery fixture checks PM generation, work transitions, receipts, and publication. The runtime fixture exercises discovery before ontology publication, design after a current publication, stale assignment blocking, and implementation dispatch with planned evidence. It uses a local HTTP test provider and synthetic qualification records. The command returns nonzero on a pin mismatch, build failure, or fixture failure. Use the [protected qualification procedure](development-qualification.md#protected-run-and-decision) for the deployed suite.
 
 GitHub Actions also runs the qualification exercise tests and verifies the Framework source CLI on Windows and Linux. When component repositories require authentication, set the `FRAMEWORK_READ_TOKEN` repository secret to a credential with read access to the pinned repositories. Public components can be checked out with the default workflow token.
+
+## Coordinated compatibility
+
+[Coordinated compatibility](../.github/workflows/compatibility.yml) validates the
+exact candidate revisions in [compatibility-lock.json](../compatibility-lock.json).
+This lock selects integration inputs before they enter a published Framework baseline.
+Every job prints its selected revisions.
+
+| Check | Selected components | Verified behavior |
+| --- | --- | --- |
+| Ifx instructions | Ifx and Agentic | Ifx instructions, project settings, adapters, and required Agentic skills |
+| Governance references | Agentic and Governance | Agentic document and section links, and Governance role skill references |
+| Language conformance | Agentic and Lingua | Software export, validated message corpus, and rejection of a mismatched manifest digest |
+| Language mapping | Governance and Lingua | Committed Task states resolve in the selected Wire and Human lexicons. An unavailable state fails. |
+| Managed smoke | Governance, Agentic, and Ifx | Delivery fixture and runtime boundaries at the candidate revisions |
+
+A pair job checks out only its two listed components. Component repositories retain
+their local checks. A candidate must pass the applicable coordinated checks before
+its revisions are selected for a Framework release.
+
+Run a pair with clean checkouts at the selected revisions. The language checks
+require PyYAML 6.0.3. The Ifx instructions check requires Node.js.
+
+```
+python tools/check_compatibility.py --check governance-references --checkouts <common-checkout-directory>
+```
 
 ## Application suite smoke test
 

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "repositories": {
+    "governance": {
+      "repository": "visionarycoder/vc.Governance",
+      "revision": "fce340dcf9d16a0b69a405538d2ef2a996e38294"
+    },
+    "ifx": {
+      "repository": "visionarycoder/vc.Ifx",
+      "revision": "dd30cdbdf0ca5d59d6d435f30eb792b9579d4847"
+    },
+    "agentic": {
+      "repository": "visionarycoder/vc.Agentic",
+      "revision": "aa975d5c2eb105fb25020c27a187addfebac23f0"
+    },
+    "lingua": {
+      "repository": "visionarycoder/vc.Lingua",
+      "revision": "da92fc6d61bc7704bce825f5b57d81700f065326"
+    }
+  }
+}
