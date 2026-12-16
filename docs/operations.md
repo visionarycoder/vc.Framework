@@ -1,7 +1,7 @@
 ---
 title: Suite commands and evidence
 tags: [framework, adoption]
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # Suite commands and evidence
@@ -21,6 +21,45 @@ Use an authorized isolated workspace. The first interactive run can prompt for a
 The [configuration schema](../schemas/framework.json) describes the suite UUID, name and technology choices. Record the UUID in the launch inventory. The [lock manifest](../schemas/framework-lock.json) records the component revisions. The generated CI workflow pins the Framework commit. Run validation with the matching tool. Keep a consistent LF checkout for digested documents on all platforms. Validate checks structure, exact component selections, workflow, local-state exclusion and intake digests. It cannot confer readiness. The separate [Governance decisions](adoption.md) still apply.
 
 The draft index at `docs/business/intake.json` records the exact bytes of pre-existing Markdown under `docs/business/requirements/`. A file classified as original input can itself be a proposal. Preserve the actual stakeholder statements and decisions. On any later addition, revision or removal, reconcile the PO decision and prior source through the Scribe, update the index path and SHA-256 entries in sorted path order, and retain prior revisions. Changed artifacts fail validation until reconciled.
+
+## Adopt selected capabilities
+
+Run this in an existing project to record what the project uses:
+
+~~~text
+vc framework init --suite . --select agentic.module --module developer
+vc framework hydrate --suite . --checkouts <dedicated-directory>
+vc framework validate --suite . --checkouts <dedicated-directory>
+~~~
+
+The command writes the project configuration and its lock. It preserves
+existing instructions, workflows, hooks, sources, and evidence. The selected
+lock records each repository revision and Ifx package version. Hydration
+fetches only the selected repositories. Validation with the checkout directory
+checks the exact revisions, clean trees, and selected source assets.
+
+| Capability | Selects |
+| --- | --- |
+| agentic.module | The Agentic module catalog and the module IDs supplied with --module |
+| governance.checks | The standalone Governance checks |
+| ifx.archiving | ZIP, TAR, and GZip |
+| ifx.archiving.sevenzip | The 7-Zip provider and its base archive dependency |
+| ifx.runtime | The full Ifx runtime and both archive packages |
+| ifx.roslyn | The Roslyn contracts, analyzers, generators, and code fixes. Select only one with ifx.roslyn.core, ifx.roslyn.analyzers, ifx.roslyn.generators, or ifx.roslyn.code-fixes. |
+| lingua.export | The ontology IDs and Human or Wire profiles supplied with --ontology and --profile |
+| managed | The full protected configuration. This is also the default. |
+
+Repeat --select and its setting options to select multiple compatible
+capabilities. The managed selection is exclusive. A selective project uses
+its existing authority and delivery process. The protected commands require a
+managed configuration.
+
+Use drift --json to inspect available selected pins and the unselected
+repositories. A newer available selection does not invalidate the installed
+lock. Upgrade previews the old and new lock hashes. An authorized apply
+requires the bound external decision and preserves the previous lock in
+docs/plan/upgrades. Retry an interrupted initialization with the same
+configuration.
 
 ## Operate the host
 

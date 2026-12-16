@@ -47,7 +47,8 @@ def main():
         package, = output.glob("*.nupkg")
         with ZipFile(package) as archive:
             prefix = "tools/net10.0/any/"
-            for path in ("tools/framework.py", "framework-lock.json", "templates/framework.yml",
+            for path in ("tools/framework.py", "tools/capabilities.py", "framework-lock.json",
+                         "compatibility-lock.json", "templates/framework.yml",
                          "schemas/framework.json", "agentic/runtime/host.py", "agentic/runtime/qualify.py",
                          "agentic/runtime/service.py", "agentic/runtime/service.md", "agentic/runtime/inspection.py",
                          "agentic/delivery/Ifx.dll", "agentic/delivery/Delivery.dll",

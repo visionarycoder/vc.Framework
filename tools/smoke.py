@@ -36,6 +36,8 @@ def main():
     parser.add_argument("--lock", type=Path, default=ROOT / "framework-lock.json")
     args = parser.parse_args()
     baseline = manifest(args.lock.read_bytes())
+    if baseline["schemaVersion"] != 1:
+        raise SystemExit("The managed smoke requires a managed lock.")
     paths = {key: (args.checkouts / key).resolve() for key in COMPONENTS}
     print(json.dumps({"check": "managed-smoke", "inputs": {key: baseline["repositories"][key]
                                                         for key in COMPONENTS}}, sort_keys=True), flush=True)
