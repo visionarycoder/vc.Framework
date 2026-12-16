@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = os.getenv("VC_TEST_TOOL")
-CLI = [TOOL, "framework"] if TOOL else [sys.executable, str(ROOT / "tools/framework.py")]
+CLI = [TOOL, "framework"] if TOOL else [sys.executable, "-I", str(ROOT / "tools/framework.py")]
 
 
 def snapshot(root):
@@ -155,13 +155,99 @@ class Adoption(unittest.TestCase):
         config.write_text(json.dumps(data), encoding="utf-8")
         self.invoke("validate", ok=False)
 
+    def test_selected_init_preserves_project_files_and_reproduces_lock(self):
+        owned = self.suite / "AGENTS.md"
+        owned.write_bytes(b"Existing project rules.\n")
+        self.invoke("init", "--name", "selection-fixture", "--select", "agentic.module", "--module", "developer")
+        locked = self.lock.read_bytes()
+        data = json.loads(locked)
+        self.assertEqual(data["resolved"], ["agentic.module"])
+        self.assertEqual(set(data["repositories"]), {"agentic"})
+        self.assertEqual(set(snapshot(self.suite)),
+                         {Path("framework.json"), Path("framework-lock.json"), Path("AGENTS.md")})
+        self.assertEqual(owned.read_bytes(), b"Existing project rules.\n")
+        self.lock.unlink()
+        self.invoke("init")
+        self.assertEqual(self.lock.read_bytes(), locked)
+        self.assertFalse(self.invoke("validate")["verifiedSources"])
+        self.assertIn("managed", self.invoke("start", ok=False)["error"])
+        self.assertIn("Selective adoption", self.invoke("uninstall", ok=False)["error"])
+
+    def test_selected_capabilities_require_consistent_closure(self):
+        for args in (("--select", "unknown"), ("--select", "managed", "--select", "governance.checks"),
+                     ("--select", "agentic.module"), ("--select", "governance.checks", "--profile", "wire")):
+            self.invoke("init", "--name", "selection-fixture", *args, ok=False)
+        self.assertEqual(snapshot(self.suite), {})
+        self.invoke("init", "--name", "selection-fixture", "--select", "ifx.archiving.sevenzip")
+        adopted = json.loads(self.lock.read_bytes())
+        self.assertEqual(adopted["resolved"], ["ifx.archiving", "ifx.archiving.sevenzip"])
+        self.assertEqual(set(adopted["repositories"]), {"ifx"})
+        self.assertEqual(set(adopted["packages"]), {"vc.Ifx.Archiving", "vc.Ifx.Archiving.SevenZip"})
+        adopted["packages"].pop("vc.Ifx.Archiving")
+        self.lock.write_text(json.dumps(adopted), encoding="utf-8")
+        self.assertIn("selected package", self.invoke("validate", ok=False)["error"])
+
+    def test_selected_upgrade_resumes_and_unrelated_pins_do_not_invalidate(self):
+        self.invoke("init", "--name", "selection-fixture", "--select", "governance.checks")
+        original = self.lock.read_bytes()
+        self.assertFalse(self.invoke("drift")["drifted"])
+        altered = json.loads(original)
+        altered["repositories"]["governance"]["revision"] = "0" * 40
+        older = (json.dumps(altered) + "\n").encode()
+        self.lock.write_bytes(older)
+        self.invoke("validate")
+        preview = self.invoke("upgrade")
+        self.assertEqual(preview["from"], sha256(older).hexdigest())
+        self.assertEqual(preview["to"], sha256(original).hexdigest())
+        self.assertEqual(self.lock.read_bytes(), older)
+        self.invoke("upgrade", "--apply", ok=False)
+        decision = self.suite.parent / "upgrade-decision.json"
+        authorization = {**preview, "decision": "decision/upgrade@1"}
+        decision.write_text(json.dumps(authorization), encoding="utf-8")
+        history = self.suite / "docs/plan/upgrades" / (preview["from"] + ".json")
+        history.parent.mkdir(parents=True)
+        evidence = (json.dumps({**authorization, "previous": older.decode()}, indent=2) + "\n").encode()
+        history.write_bytes(evidence)
+        result = self.invoke("upgrade", "--apply", "--input", str(decision))
+        self.assertFalse(result["requalificationRequired"])
+        self.assertEqual(history.read_bytes(), evidence)
+        self.assertEqual(self.lock.read_bytes(), original)
+        self.assertFalse(self.invoke("drift")["drifted"])
+
+    def test_selected_hydration_uses_the_adopted_pin_without_siblings(self):
+        self.invoke("init", "--name", "selection-fixture", "--select", "agentic.module", "--module", "developer")
+        checkouts = self.suite.parent / "upstream"
+        agentic = checkouts / "agentic"
+        modules = agentic / ".agents/modules"
+        (modules / "developer").mkdir(parents=True)
+        (modules / "developer/MODULE.md").write_bytes(b"Role guide.\n")
+        (modules / "catalog.json").write_text(json.dumps({"roles": {"dev": {"module": "developer"}}}), encoding="utf-8")
+        git = ["git", "-C", str(agentic), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+               "-c", "commit.gpgsign=false"]
+        subprocess.run([*git, "init", "--quiet"], check=True)
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", "Selected role fixture"], check=True)
+        actual = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        adopted = json.loads(self.lock.read_bytes())
+        adopted["repositories"]["agentic"]["revision"] = actual
+        self.lock.write_text(json.dumps(adopted), encoding="utf-8")
+        result = self.invoke("hydrate", "--checkouts", str(checkouts))
+        self.assertEqual(set(result["checkouts"]), {"agentic"})
+        self.assertEqual({path.name for path in checkouts.iterdir()}, {"agentic"})
+        self.assertTrue(self.invoke("validate", "--checkouts", str(checkouts))["verifiedSources"])
+        self.assertIn("agentic", self.invoke("drift", ok=False)["behind"])
+        self.assertIn("governance", self.invoke("drift", ok=False)["unselected"])
+        (modules / "developer/MODULE.md").write_text("Changed bytes", encoding="utf-8")
+        self.assertIn("local changes", self.invoke("validate", "--checkouts", str(checkouts), ok=False)["error"])
+
     def test_hydrate_fetches_exact_pins_and_reuses_only_clean_checkouts(self):
         workspace = self.suite.parent.resolve()
         seed, checkouts = workspace / "seed", workspace / "checkouts"
         seed.mkdir()
         spec = spec_from_file_location("framework_cli_fixture", ROOT / "tools/framework.py")
         cli = module_from_spec(spec)
-        spec.loader.exec_module(cli)
+        with patch.object(sys, "path", [str(ROOT / "tools"), *sys.path]):
+            spec.loader.exec_module(cli)
 
         def git(folder, *args):
             result = subprocess.run(

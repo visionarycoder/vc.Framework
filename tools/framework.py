@@ -14,6 +14,10 @@ import sys
 import tempfile
 import uuid
 
+# Isolated Python omits the script directory. Load modules from this tool only.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capabilities
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = "framework-lock.json"
 CONFIG = "framework.json"
@@ -21,7 +25,7 @@ INTAKE = "docs/business/intake.json"
 WORKFLOW = ".github/workflows/framework.yml"
 IGNORE = "/.agentic/local/"
 HOST = ("start", "pause", "resume", "restart", "stop", "status")
-REPOS = {"governance": "Governance", "agentic": "Agentic", "ifx": "Ifx", "lingua": "Lingua"}
+REPOS = capabilities.REPOS
 STAGE = "framework-stage.json"
 # Framework-staged guidance, workflow and hook files. Must match the templates() keys.
 STAGING = frozenset({WORKFLOW, ".githooks/pre-commit", ".githooks/pre-push", "AGENTS.md",
@@ -73,10 +77,13 @@ def unique(pairs):
 def manifest(data):
     value = json.loads(data, object_pairs_hook=unique)
     pins = value["repositories"]
-    require(value["schemaVersion"] == 1 and pins.keys() == REPOS.keys(), "Unexpected lock schema")
-    for key, name in REPOS.items():
-        require(pins[key]["repository"] == f"visionarycoder/vc.{name}" and
-                re.fullmatch("[0-9a-f]{40}", pins[key]["revision"]), f"Invalid {key} pin")
+    if value["schemaVersion"] == 2:
+        capabilities.verify_lock(value)
+    else:
+        require(value["schemaVersion"] == 1 and pins.keys() == REPOS.keys(), "Unexpected lock schema")
+    for key, pin in pins.items():
+        require(pin["repository"] == f"visionarycoder/vc.{REPOS[key]}" and
+                re.fullmatch("[0-9a-f]{40}", pin["revision"]), f"Invalid {key} pin")
     return value
 
 
@@ -129,12 +136,19 @@ def hydrate(checkouts, suite, *, use_suite_lock=False):
                 require(not path.exists(), f"{path} appeared during checkout. Retry to verify it.")
                 staged.rename(path)
         sources[key] = {"path": str(path), "revision": expected}
+    if baseline["schemaVersion"] == 2:
+        capabilities.verify_assets(checkouts, baseline)
     return {"lockSha256": digest(target), "checkouts": sources}
 
 
 def config(data):
     c = json.loads(data, object_pairs_hook=unique)
-    require(set(c) == {"schemaVersion", "suiteId", "name", "technology"} and c["schemaVersion"] == 1
+    base_keys = {"schemaVersion", "suiteId", "name", "technology"}
+    if c["schemaVersion"] == 2:
+        require(set(c) == base_keys | {"selection"}, "Unexpected selected configuration schema")
+        require(c["selection"] == capabilities.canonical_selection(
+            c["selection"]["capabilities"], c["selection"]["settings"]), "Selection is not canonical")
+    require((c["schemaVersion"] == 2 or (set(c) == base_keys and c["schemaVersion"] == 1))
             and str(uuid.UUID(c["suiteId"])) == c["suiteId"] and uuid.UUID(c["suiteId"]).int
             and re.fullmatch("[A-Za-z0-9][A-Za-z0-9.-]{0,99}", c["name"]), "Invalid suite identity")
     tech = c["technology"]
@@ -200,18 +214,104 @@ def templates(name, governance_revision):
     }
 
 
+def available_selection():
+    return manifest((ROOT / "compatibility-lock.json").read_bytes())
+
+
+def selected_mode(root):
+    for name in (CONFIG, LOCK):
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            value = json.loads(path.read_bytes())
+        except (ValueError, OSError):
+            continue
+        if isinstance(value, dict) and value.get("schemaVersion") == 2:
+            return True
+    return False
+
+
+def selection_from_args(args):
+    if not args.select or args.select == [capabilities.MANAGED]:
+        require(not (args.module or args.ontology or args.profile), "Select a capability before adding settings")
+        return None
+    settings = {}
+    for key, values in (("modules", args.module), ("ontologies", args.ontology), ("profiles", args.profile)):
+        if values:
+            settings[key] = values
+    return capabilities.canonical_selection(args.select, settings)
+
+
+def selected_adoption(args, root, c, cfg, lock, requested):
+    init = args.command == "init"
+    settings = c["selection"]
+    require(not requested or requested == settings, "Review the adopted selection before changing it")
+    target = encode(capabilities.lock(settings, available_selection()))
+    if not cfg.exists():
+        require(init, "Suite not initialized")
+        require(not lock.exists() or lock.read_bytes() == target, "Existing lock conflicts with the new selection")
+        write(cfg, encode(c))
+    if not lock.exists():
+        require(init, "Missing adopted capability lock; retry the original init if it was interrupted")
+        write(lock, target)
+    old = lock.read_bytes()
+    adopted = manifest(old)
+    require(adopted["schemaVersion"] == 2 and
+            all(adopted[key] == settings[key] for key in ("capabilities", "settings")),
+            "Configuration differs from the adopted capability lock")
+    if args.command == "upgrade":
+        return upgrade_selection(args, root, c, lock, old, target)
+    checkouts = args.checkouts.resolve() if args.checkouts else None
+    if checkouts:
+        verify_selected_sources(checkouts, adopted)
+    return {"suiteId": c["suiteId"], "structure": "valid", "validationScope": "capability-selection",
+            "lockSha256": digest(old), "selection": settings, "repositories": adopted["repositories"],
+            "packages": adopted["packages"], "verifiedSources": checkouts is not None}
+
+
+def verify_selected_sources(checkouts, adopted):
+    for key, pin in adopted["repositories"].items():
+        verify_hydrated_checkout(file(checkouts, key), pin["revision"])
+    capabilities.verify_assets(checkouts, adopted)
+
+
+def upgrade_selection(args, root, config_value, lock, old, target):
+    change = {"suiteId": config_value["suiteId"], "from": digest(old), "to": digest(target)}
+    if not args.apply or old == target:
+        return change
+    require(args.input and not args.input.resolve().is_relative_to(root), "External decision required")
+    decision = json.loads(args.input.read_bytes(), object_pairs_hook=unique)
+    require(all(decision[k] == value for k, value in change.items()) and
+            re.fullmatch(r"[a-zA-Z0-9./-]+@[1-9][0-9]*", decision["decision"]), "Decision mismatch")
+    archive = file(root, "docs/plan/upgrades/" + change["from"] + ".json")
+    record = encode({**change, "decision": decision["decision"], "previous": old.decode()})
+    require(not archive.exists() or archive.read_bytes() == record, "Conflicting upgrade history")
+    write(archive, record)
+    require(lock.read_bytes() == old, "Baseline changed during upgrade")
+    write(lock, target)
+    return {**change, "requalificationRequired": False}
+
+
 def adopt(args, root):
-    target = (ROOT / LOCK).read_bytes()
-    pins = manifest(target)
     lock, cfg = file(root, LOCK), file(root, CONFIG)
     init = args.command == "init"
     require(init or cfg.exists(), "Suite not initialized")
+    requested = selection_from_args(args)
     if cfg.exists() or not init:
         c = config(cfg.read_bytes())
         require(not args.name or args.name == c["name"], "Suite name conflicts with existing identity")
     else:
-        c = config(encode(dict(schemaVersion=1, suiteId=str(uuid.uuid4()),
-                               name=args.name or root.name, technology={})))
+        candidate = dict(schemaVersion=1, suiteId=str(uuid.uuid4()), name=args.name or root.name, technology={})
+        if requested:
+            candidate.update(schemaVersion=2, selection=requested)
+        c = config(encode(candidate))
+    if c["schemaVersion"] == 2:
+        require(args.select != [capabilities.MANAGED], "Protected adoption requires a separate approved migration")
+        return selected_adoption(args, root, c, cfg, lock, requested)
+    require(requested is None, "A managed suite requires an approved migration before selecting standalone capabilities")
+    target = (ROOT / LOCK).read_bytes()
+    pins = manifest(target)
     files = templates(c["name"], pins["repositories"]["governance"]["revision"])
     if args.command == "upgrade":
         old = lock.read_bytes()
@@ -292,6 +392,7 @@ def overview(data):
 
 
 def runtime(args, root):
+    require(not selected_mode(root), "Protected runtime requires a managed Framework configuration")
     command = args.command
     script, action = "host", args.action or command
     if command == "ceo":
@@ -336,18 +437,35 @@ def drift_check(root):
     """Compare a suite lock with this Framework release's baseline pins."""
     suite_lock = file(root, LOCK)
     require(suite_lock.is_file(), f"Missing suite lock: {suite_lock}")
-    suite = manifest(suite_lock.read_bytes())["repositories"]
+    adopted = manifest(suite_lock.read_bytes())
+    if adopted["schemaVersion"] == 2:
+        available = available_selection()
+        current = capabilities.lock(adopted, available)
+        behind = {key: pin for key, pin in adopted["repositories"].items() if pin != current["repositories"][key]}
+        packages = {key: version for key, version in adopted["packages"].items() if version != current["packages"][key]}
+        return {"drifted": bool(behind or packages), "behind": behind, "current": current["repositories"],
+                "packageUpdates": packages, "currentPackages": current["packages"],
+                "unselected": {key: pin for key, pin in available["repositories"].items()
+                               if key not in adopted["repositories"]}}
+    suite = adopted["repositories"]
     current = manifest((ROOT / LOCK).read_bytes())["repositories"]
     behind = {key: suite[key] for key in REPOS if suite[key] != current[key]}
     return {"drifted": bool(behind), "behind": behind, "current": current}
 
 
 def drift_summary(result):
-    if not result["drifted"]:
-        return "drifted: false (suite lock matches the framework baseline)"
-    lines = ["drifted: true (suite lock differs from the framework baseline)"]
+    if "unselected" in result:
+        lines = ["New selected pins are available." if result["drifted"] else "Selected pins match the available baseline."]
+    else:
+        if not result["drifted"]:
+            return "drifted: false (suite lock matches the framework baseline)"
+        lines = ["drifted: true (suite lock differs from the framework baseline)"]
     for key, pin in result["behind"].items():
         lines.append(f"  {key}: suite {pin['revision']} -> baseline {result['current'][key]['revision']}")
+    for key, version in result.get("packageUpdates", {}).items():
+        lines.append(f"  {key}: suite {version} -> baseline {result['currentPackages'][key]}")
+    for key, pin in result.get("unselected", {}).items():
+        lines.append(f"  {key}: unselected revision {pin['revision']}")
     return "\n".join(lines)
 
 
@@ -386,6 +504,7 @@ def uninstall(args, root):
     cfg = file(root, CONFIG)
     require(cfg.exists(), "Suite not initialized. Nothing to uninstall")
     c = config(cfg.read_bytes())
+    require(c["schemaVersion"] == 1, "Selective adoption manages its configuration and lock as project records")
     current = revision()
     binding = {"suiteId": c["suiteId"], "framework": current}
     require(args.input and not args.input.resolve().is_relative_to(root), "External decision required")
@@ -436,6 +555,10 @@ def main():
     parser.add_argument("action", nargs="?")
     parser.add_argument("--suite", type=Path, default=Path.cwd())
     parser.add_argument("--name")
+    parser.add_argument("--select", action="append", help="Select a standalone capability or managed")
+    parser.add_argument("--module", action="append", help="Select an Agentic module")
+    parser.add_argument("--ontology", action="append", help="Select a Lingua ontology")
+    parser.add_argument("--profile", action="append", choices=("human", "wire"), help="Select a Lingua profile")
     parser.add_argument("--input", type=Path)
     parser.add_argument("--role", choices=("pm", "auditor", "supervisor"), help="Authenticated service role")
     parser.add_argument("--once", action="store_true", help="Run a single service cycle")
@@ -453,6 +576,8 @@ def main():
     try:
         require(sys.version_info >= (3, 10), "Requires Python 3.10+")
         require(not args.action or command in ("host", "ceo", "qualify"), "Unexpected action")
+        require(not (args.select or args.module or args.ontology or args.profile) or command == "init",
+                "Capability selectors require init")
         require(not args.apply or command == "upgrade", "--apply requires upgrade")
         require(not args.force or command == "uninstall", "--force requires uninstall")
         require(not args.suite_lock or command == "hydrate", "--suite-lock requires hydrate")
@@ -470,9 +595,10 @@ def main():
             checkouts = args.checkouts.resolve()
             require(not root.is_relative_to(checkouts) and not ROOT.resolve().is_relative_to(checkouts),
                     "Choose a dedicated checkout directory")
-            require(not args.suite_lock or not checkouts.is_relative_to(root),
-                    "Choose a checkout directory outside the suite when using --suite-lock")
-            result = hydrate(checkouts, root, use_suite_lock=args.suite_lock)
+            selected = selected_mode(root)
+            require(not (args.suite_lock or selected) or not checkouts.is_relative_to(root),
+                    "Choose a checkout directory outside the suite when hydrating the suite lock")
+            result = hydrate(checkouts, root, use_suite_lock=args.suite_lock or selected)
         elif command == "smoke":
             require(bool(args.checkouts) != bool(args.application), "Choose --checkouts or --application")
             if args.application:

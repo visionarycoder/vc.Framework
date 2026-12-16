@@ -14,7 +14,7 @@
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <PackageReference Include="Spectre.Console" Version="0.50.0" />
-    <Content Pack="false" Include="../../tools/*.py;../../framework-lock.json;../../templates/**/*;../../schemas/*.json;../../docs/*.md">
+    <Content Pack="false" Include="../../tools/*.py;../../framework-lock.json;../../compatibility-lock.json;../../templates/**/*;../../schemas/*.json;../../docs/*.md">
       <Link>%(Identity)</Link>
       <TargetPath>$([System.String]::Copy('%(Identity)').Substring(6))</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

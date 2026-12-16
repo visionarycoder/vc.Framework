@@ -1,27 +1,220 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Tested component revisions",
-  "type": "object",
-  "required": ["schemaVersion", "repositories"],
-  "properties": {
-    "schemaVersion": {"const": 1},
-    "repositories": {
+  "oneOf": [
+    {
       "type": "object",
-      "required": ["governance", "ifx", "agentic", "lingua"],
-      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "repositories"
+      ],
       "properties": {
-        "governance": {"$ref": "#/$defs/pin", "properties": {"repository": {"const": "visionarycoder/vc.Governance"}}},
-        "ifx": {"$ref": "#/$defs/pin", "properties": {"repository": {"const": "visionarycoder/vc.Ifx"}}},
-        "agentic": {"$ref": "#/$defs/pin", "properties": {"repository": {"const": "visionarycoder/vc.Agentic"}}},
-        "lingua": {"$ref": "#/$defs/pin", "properties": {"repository": {"const": "visionarycoder/vc.Lingua"}}}
+        "schemaVersion": {
+          "const": 1
+        },
+        "repositories": {
+          "type": "object",
+          "required": [
+            "governance",
+            "ifx",
+            "agentic",
+            "lingua"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "governance": {
+              "$ref": "#/$defs/pin",
+              "properties": {
+                "repository": {
+                  "const": "visionarycoder/vc.Governance"
+                }
+              }
+            },
+            "ifx": {
+              "$ref": "#/$defs/pin",
+              "properties": {
+                "repository": {
+                  "const": "visionarycoder/vc.Ifx"
+                }
+              }
+            },
+            "agentic": {
+              "$ref": "#/$defs/pin",
+              "properties": {
+                "repository": {
+                  "const": "visionarycoder/vc.Agentic"
+                }
+              }
+            },
+            "lingua": {
+              "$ref": "#/$defs/pin",
+              "properties": {
+                "repository": {
+                  "const": "visionarycoder/vc.Lingua"
+                }
+              }
+            }
+          }
+        }
       }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "repositories",
+        "capabilities",
+        "settings",
+        "resolved",
+        "packages"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 2
+        },
+        "repositories": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "governance": {
+              "$ref": "#/$defs/pin",
+              "properties": {
+                "repository": {
+                  "const": "visionarycoder/vc.Governance"
+                }
+              }
+            },
+            "ifx": {
+              "$ref": "#/$defs/pin",
+              "properties": {
+                "repository": {
+                  "const": "visionarycoder/vc.Ifx"
+                }
+              }
+            },
+            "agentic": {
+              "$ref": "#/$defs/pin",
+              "properties": {
+                "repository": {
+                  "const": "visionarycoder/vc.Agentic"
+                }
+              }
+            },
+            "lingua": {
+              "$ref": "#/$defs/pin",
+              "properties": {
+                "repository": {
+                  "const": "visionarycoder/vc.Lingua"
+                }
+              }
+            }
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "agentic.module",
+              "governance.checks",
+              "ifx.archiving",
+              "ifx.archiving.sevenzip",
+              "ifx.runtime",
+              "ifx.roslyn",
+              "ifx.roslyn.core",
+              "ifx.roslyn.analyzers",
+              "ifx.roslyn.generators",
+              "ifx.roslyn.code-fixes",
+              "lingua.export"
+            ]
+          }
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "modules": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              }
+            },
+            "ontologies": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^Ont(?:\\.[A-Za-z][A-Za-z0-9]*)+\\.v[0-9]+$"
+              }
+            },
+            "profiles": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "human",
+                  "wire"
+                ]
+              }
+            }
+          }
+        },
+        "resolved": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "agentic.module",
+              "governance.checks",
+              "ifx.archiving",
+              "ifx.archiving.sevenzip",
+              "ifx.runtime",
+              "ifx.roslyn",
+              "ifx.roslyn.core",
+              "ifx.roslyn.analyzers",
+              "ifx.roslyn.generators",
+              "ifx.roslyn.code-fixes",
+              "lingua.export"
+            ]
+          }
+        },
+        "packages": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^vc\\.Ifx(?:\\.[A-Za-z0-9]+)*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[A-Za-z0-9.-]+)?$"
+          }
+        }
+      },
+      "additionalProperties": false
     }
-  },
+  ],
   "$defs": {
     "pin": {
       "type": "object",
-      "required": ["repository", "revision"],
-      "properties": {"revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"}}
+      "required": [
+        "repository",
+        "revision"
+      ],
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      }
     }
   }
 }
