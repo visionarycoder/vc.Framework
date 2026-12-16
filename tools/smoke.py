@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from framework import manifest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENTS = ("governance", "ifx", "agentic")
@@ -31,13 +33,12 @@ def verify_checkout(path, revision):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkouts", type=Path, required=True)
+    parser.add_argument("--lock", type=Path, default=ROOT / "framework-lock.json")
     args = parser.parse_args()
-    baseline = json.loads((ROOT / "framework-lock.json").read_text(encoding="utf-8"))
-    # COMPONENTS is the buildable, tested combination. The lock may pin additional
-    # components that are not built or run here (e.g. lingua, the agent language spec).
-    if baseline["schemaVersion"] != 1 or not set(COMPONENTS).issubset(set(baseline["repositories"])):
-        raise SystemExit("Unsupported framework manifest")
+    baseline = manifest(args.lock.read_bytes())
     paths = {key: (args.checkouts / key).resolve() for key in COMPONENTS}
+    print(json.dumps({"check": "managed-smoke", "inputs": {key: baseline["repositories"][key]
+                                                        for key in COMPONENTS}}, sort_keys=True), flush=True)
     for key, path in paths.items():
         verify_checkout(path, baseline["repositories"][key]["revision"])
 

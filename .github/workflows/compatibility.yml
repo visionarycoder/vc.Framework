@@ -1,0 +1,95 @@
+name: Coordinated compatibility
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      governance: ${{ steps.plan.outputs.governance_ref }}
+      agentic: ${{ steps.plan.outputs.agentic_ref }}
+      ifx: ${{ steps.plan.outputs.ifx_ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: python tools/check_compatibility.py --plan >> "$GITHUB_OUTPUT"
+
+  pair:
+    needs: plan
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out first selected component
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.first.repository }}
+          ref: ${{ matrix.first.revision }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/${{ matrix.first.key }}
+          persist-credentials: false
+      - name: Check out second selected component
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.second.repository }}
+          ref: ${{ matrix.second.revision }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/${{ matrix.second.key }}
+          persist-credentials: false
+      - name: Prepare the selected language validator
+        if: matrix.second.key == 'lingua'
+        run: python -m pip install PyYAML==6.0.3
+      - name: Verify selected inputs
+        env:
+          CHECK: ${{ matrix.check }}
+        run: python tools/check_compatibility.py --check "$CHECK" --checkouts upstream
+
+  managed:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: visionarycoder/vc.Governance
+          ref: ${{ needs.plan.outputs.governance }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/governance
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: visionarycoder/vc.Agentic
+          ref: ${{ needs.plan.outputs.agentic }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/agentic
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: visionarycoder/vc.Ifx
+          ref: ${{ needs.plan.outputs.ifx }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/ifx
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 8.0.x
+          global-json-file: upstream/ifx/global.json
+      - name: Exercise the candidate compatibility tuple
+        run: python tools/smoke.py --checkouts upstream --lock compatibility-lock.json
