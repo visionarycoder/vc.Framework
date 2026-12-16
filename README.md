@@ -1,7 +1,7 @@
 ---
 title: vc.Framework
 tags: [framework, software-delivery]
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # vc.Framework
@@ -20,6 +20,19 @@ vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingu
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
 3. [Exercise and qualify the development harness](docs/development-qualification.md) before dispatch. Discovery can begin at readiness. Design and implementation depend on a current, published ontology for the business domains in scope.
+
+## Agent startup
+
+Open the Framework repository or a pinned component checkout as the harness workspace. Startup guidance points to the repository's `AGENTS.md`, and component instructions apply at the revision in the lock.
+
+| Harness | Framework entry point |
+| --- | --- |
+| Codex | [Startup hook](.codex/hooks.json) and [AGENTS.md](AGENTS.md) |
+| Claude Code | [Startup hook](.claude/settings.json) and [CLAUDE.md](CLAUDE.md) |
+| Gemini CLI | [Startup hook](.gemini/settings.json) and [GEMINI.md](GEMINI.md) |
+| GitHub Copilot | [Startup hook](.github/hooks/entry.json) and [Copilot instructions](.github/copilot-instructions.md) |
+
+Startup commands require `python` on the path, or `python3` for Copilot on Unix. The Codex hook uses Git to find the checkout. If startup hooks are disabled, open [AGENTS.md](AGENTS.md).
 
 ## Stand-alone governance framework
 

@@ -1,0 +1,18 @@
+{
+  "description": "Load the vc.Framework agent entry point.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume|compact)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$(git rev-parse --show-toplevel)/tools/agent_entry.py\"",
+            "timeout": 5,
+            "statusMessage": "Loading vc.Framework instructions"
+          }
+        ]
+      }
+    ]
+  }
+}

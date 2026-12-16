@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "vc.Framework entry point",
+            "type": "command",
+            "command": "python -c \"import os, runpy; from pathlib import Path; runpy.run_path(str(Path(os.environ['GEMINI_PROJECT_DIR']) / 'tools' / 'agent_entry.py'), run_name='__main__')\" --gemini",
+            "timeout": 5000
+          }
+        ]
+      }
+    ]
+  }
+}
