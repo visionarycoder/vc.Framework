@@ -14,6 +14,8 @@ import sys
 import tempfile
 import uuid
 
+# Isolated Python omits the script directory. Load modules from this tool only.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import capabilities
 
 ROOT = Path(__file__).resolve().parents[1]

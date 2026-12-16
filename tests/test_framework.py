@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = os.getenv("VC_TEST_TOOL")
-CLI = [TOOL, "framework"] if TOOL else [sys.executable, str(ROOT / "tools/framework.py")]
+CLI = [TOOL, "framework"] if TOOL else [sys.executable, "-I", str(ROOT / "tools/framework.py")]
 
 
 def snapshot(root):
