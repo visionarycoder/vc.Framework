@@ -1,7 +1,7 @@
 ---
 title: Build vc.Framework from pinned sources
 tags: [framework, distribution]
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # Build vc.Framework from pinned sources
@@ -33,7 +33,7 @@ dotnet tool install vc.Governance.Validator --version 0.4.0 --add-source 'C:\Pac
 dotnet tool run vc-governance-validator -- --help
 ~~~
 
-The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/024bd6c2f710461f9ba65e034b7ef446d1148c1d/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
+The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/af4835243d89a468c661974c34260e9a386918e3/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
 
 ## Protected deployment
 

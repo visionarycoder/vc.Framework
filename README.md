@@ -1,21 +1,21 @@
 ---
 title: vc.Framework
 tags: [framework, software-delivery]
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # vc.Framework
 
 [![Framework integration smoke test](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml/badge.svg?branch=main)](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml)
 
-vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingua for delivering an application suite. The Framework CLI project version is **0.8.0**. The [compatibility manifest](framework-lock.json) records the exact source commits for the baseline below. The table shows the versions declared at those pinned commits. Upstream development versions can advance independently of this baseline.
+vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingua for delivering an application suite. The Framework CLI project version is **0.8.1**. The [baseline lock](framework-lock.json) records the exact source commits for the baseline below. The table shows the versions declared at those pinned commits. Upstream development versions can advance independently of this baseline.
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/024bd6c2f710461f9ba65e034b7ef446d1148c1d) | 0.8.0 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/a7b86d8d5bf29918f37375e4e96601db6396196f) | 0.4.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
-| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/42d1edbc804731d0b8e5c7636a3e7181f3072fed) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
-| [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/51caa0acbfa542409e54b0a93730c2655e96437b) | 0.10.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/af4835243d89a468c661974c34260e9a386918e3) | 0.8.0 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/0a7f2bab2ad65f67d3d42360030773776cba8256) | 0.4.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/dfd745826fdb50d0517a3e0303e6d6746451577e) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
+| [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/da92fc6d61bc7704bce825f5b57d81700f065326) | 0.10.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
 
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
@@ -31,6 +31,7 @@ Open the Framework repository or a pinned component checkout as the harness work
 | Claude Code | [Startup hook](.claude/settings.json) and [CLAUDE.md](CLAUDE.md) |
 | Gemini CLI | [Startup hook](.gemini/settings.json) and [GEMINI.md](GEMINI.md) |
 | GitHub Copilot | [Startup hook](.github/hooks/entry.json) and [Copilot instructions](.github/copilot-instructions.md) |
+| OpenCode | [AGENTS.md](AGENTS.md), loaded by OpenCode |
 
 Startup commands require `python` on the path, or `python3` for Copilot on Unix. The Codex hook uses Git to find the checkout. If startup hooks are disabled, open [AGENTS.md](AGENTS.md).
 

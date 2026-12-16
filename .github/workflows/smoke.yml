@@ -13,6 +13,9 @@ jobs:
   smoke:
     outputs:
       agentic: ${{ steps.pins.outputs.agentic_ref }}
+      governance: ${{ steps.pins.outputs.governance_ref }}
+      ifx: ${{ steps.pins.outputs.ifx_ref }}
+      lingua: ${{ steps.pins.outputs.lingua_ref }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -83,5 +86,28 @@ jobs:
           token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
           persist-credentials: false
           path: upstream/agentic
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: visionarycoder/vc.Governance
+          ref: ${{ needs.smoke.outputs.governance }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          persist-credentials: false
+          path: upstream/governance
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: visionarycoder/vc.Ifx
+          ref: ${{ needs.smoke.outputs.ifx }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          persist-credentials: false
+          path: upstream/ifx
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: visionarycoder/vc.Lingua
+          ref: ${{ needs.smoke.outputs.lingua }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          persist-credentials: false
+          path: upstream/lingua
+      - name: Check the startup guidance scripts
+        run: python tests/check_agent_startup.py
       - name: Test the source CLI and pinned host
         run: python tests/test_framework.py
