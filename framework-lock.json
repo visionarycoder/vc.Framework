@@ -3,19 +3,19 @@
   "repositories": {
     "governance": {
       "repository": "visionarycoder/vc.Governance",
-      "revision": "f1a2084b3fd6724376df6baed089d738bd12aa33"
+      "revision": "024bd6c2f710461f9ba65e034b7ef446d1148c1d"
     },
     "ifx": {
       "repository": "visionarycoder/vc.Ifx",
-      "revision": "9aab3567082367c04168e1718934f73a6dc0cb31"
+      "revision": "42d1edbc804731d0b8e5c7636a3e7181f3072fed"
     },
     "agentic": {
       "repository": "visionarycoder/vc.Agentic",
-      "revision": "4eec675de76a7b3e4e43be2d8a8f713e3310c3d7"
+      "revision": "a7b86d8d5bf29918f37375e4e96601db6396196f"
     },
     "lingua": {
       "repository": "visionarycoder/vc.Lingua",
-      "revision": "512c1e513420a2b84f781bc45f8696418c757d8f"
+      "revision": "51caa0acbfa542409e54b0a93730c2655e96437b"
     }
   }
 }

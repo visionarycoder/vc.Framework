@@ -1,7 +1,7 @@
 ---
 title: vc.Framework
 tags: [framework, software-delivery]
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # vc.Framework
@@ -12,14 +12,27 @@ vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingu
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/f1a2084b3fd6724376df6baed089d738bd12aa33) | 0.7.0 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/4eec675de76a7b3e4e43be2d8a8f713e3310c3d7) | 0.2.1 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
-| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/9aab3567082367c04168e1718934f73a6dc0cb31) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
-| [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/512c1e513420a2b84f781bc45f8696418c757d8f) | 0.1.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, software ontology, and Human and Wire lexicons |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/024bd6c2f710461f9ba65e034b7ef446d1148c1d) | 0.8.0 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/a7b86d8d5bf29918f37375e4e96601db6396196f) | 0.4.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/42d1edbc804731d0b8e5c7636a3e7181f3072fed) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
+| [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/51caa0acbfa542409e54b0a93730c2655e96437b) | 0.10.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
 
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
 3. [Exercise and qualify the development harness](docs/development-qualification.md) before dispatch. Discovery can begin at readiness. Design and implementation depend on a current, published ontology for the business domains in scope.
+
+## Agent startup
+
+Open the Framework repository or a pinned component checkout as the harness workspace. Startup guidance points to the repository's `AGENTS.md`, and component instructions apply at the revision in the lock.
+
+| Harness | Framework entry point |
+| --- | --- |
+| Codex | [Startup hook](.codex/hooks.json) and [AGENTS.md](AGENTS.md) |
+| Claude Code | [Startup hook](.claude/settings.json) and [CLAUDE.md](CLAUDE.md) |
+| Gemini CLI | [Startup hook](.gemini/settings.json) and [GEMINI.md](GEMINI.md) |
+| GitHub Copilot | [Startup hook](.github/hooks/entry.json) and [Copilot instructions](.github/copilot-instructions.md) |
+
+Startup commands require `python` on the path, or `python3` for Copilot on Unix. The Codex hook uses Git to find the checkout. If startup hooks are disabled, open [AGENTS.md](AGENTS.md).
 
 ## Stand-alone governance framework
 

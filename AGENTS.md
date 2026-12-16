@@ -6,6 +6,14 @@ last_updated: 2026-12-15
 
 # Agent instructions
 
+## Start here
+
+- Read the [framework overview](README.md) for component responsibilities and the [adoption guide](docs/adoption.md) for suite setup.
+- Use [framework-lock.json](framework-lock.json) to find exact component revisions. Read each component's own agent instructions at its pinned revision.
+- For a baseline refresh, follow [Change the baseline](docs/adoption.md#change-the-baseline) and run the [integration smoke test](docs/smoke-testing.md).
+
+## Repository scope
+
 Start with [the framework overview](README.md) and [suite adoption](docs/adoption.md). This repository owns the cross-repository integration baseline and its verification. When updating Markdown, follow the [document authoring guidance](docs/adoption.md#author-documents) and the ecosystem [Simplified Technical English writing standard](https://github.com/visionarycoder/vc.Lingua/blob/main/docs/writing-standard.md); ambiguous terms are locked in the [locked-term dictionary](https://github.com/visionarycoder/vc.Lingua/blob/main/docs/locked-terms.md). Use [framework-lock.json](framework-lock.json) to identify the exact adopted revisions.
 
 Use vc.Governance for normative rules, vc.Agentic for agent procedures, the operator runtime and adapters, vc.Ifx for implementation APIs, and vc.Lingua for agent communication language. Changes to each belong with its owning repository. Follow the [baseline update procedure](docs/adoption.md#change-the-baseline) after a shared repository change merges.
