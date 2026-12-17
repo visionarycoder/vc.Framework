@@ -1,0 +1,141 @@
+name: Selective distribution bundles
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read pinned components
+        id: pins
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import re
+          with open("framework-lock.json", encoding="utf-8") as manifest:
+              repos = json.load(manifest)["repositories"]
+          expected = {"governance": "vc.Governance", "ifx": "vc.Ifx", "agentic": "vc.Agentic", "lingua": "vc.Lingua"}
+          for key, repo in expected.items():
+              if repos[key]["repository"] != f"visionarycoder/{repo}" or not re.fullmatch(r"[0-9a-f]{40}", repos[key]["revision"]):
+                  raise SystemExit(f"Invalid manifest entry: {key}")
+              print(f"{key}_repo={repos[key]['repository']}")
+              print(f"{key}_ref={repos[key]['revision']}")
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pins.outputs.governance_repo }}
+          ref: ${{ steps.pins.outputs.governance_ref }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/governance
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pins.outputs.ifx_repo }}
+          ref: ${{ steps.pins.outputs.ifx_ref }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/ifx
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pins.outputs.agentic_repo }}
+          ref: ${{ steps.pins.outputs.agentic_ref }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/agentic
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pins.outputs.lingua_repo }}
+          ref: ${{ steps.pins.outputs.lingua_ref }}
+          token: ${{ secrets.FRAMEWORK_READ_TOKEN || github.token }}
+          path: upstream/lingua
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 8.0.x
+          global-json-file: upstream/ifx/global.json
+      - name: Install Python dependencies
+        run: python -m pip install pyyaml
+      - name: Exercise the pinned combination
+        run: python tools/smoke.py --checkouts upstream
+      - name: Generate selected dependency locks
+        run: |
+          python - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "tools")
+          import capabilities
+          available = json.loads(Path("compatibility-lock.json").read_text(encoding="utf-8"))
+          selections = {
+              "agentic": {"capabilities": ["agentic.module"], "settings": {"modules": ["developer"]}},
+              "governance": {"capabilities": ["governance.checks"], "settings": {}},
+              "lingua": {"capabilities": ["lingua.export"],
+                         "settings": {"ontologies": ["Ont.Software.v1"], "profiles": ["human", "wire"]}},
+          }
+          Path("dist/locks").mkdir(parents=True, exist_ok=True)
+          for name, selection in selections.items():
+              lock = capabilities.lock(selection, available)
+              Path(f"dist/locks/{name}.json").write_text(
+                  json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+              print(name, "->", lock["resolved"], sorted(lock["repositories"]))
+          PY
+      - name: Read the package version
+        id: version
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import re
+          text = open("src/Vc/Vc.csproj", encoding="utf-8").read()
+          print("base=" + re.search(r"<Version>([^<]+)</Version>", text).group(1))
+          PY
+      - name: Build the managed distribution
+        run: python tools/bundle.py --checkouts upstream --output dist/managed
+      - name: Build the Agentic module distribution
+        run: python tools/bundle.py --checkouts upstream --output dist/agentic --lock dist/locks/agentic.json --version "${{ steps.version.outputs.base }}-agentic.1"
+      - name: Build the Governance check distribution
+        run: python tools/bundle.py --checkouts upstream --output dist/governance --lock dist/locks/governance.json --version "${{ steps.version.outputs.base }}-governance.1"
+      - name: Build the Lingua export distribution
+        run: python tools/bundle.py --checkouts upstream --output dist/lingua --lock dist/locks/lingua.json --version "${{ steps.version.outputs.base }}-lingua.1"
+      - name: Record the dependency lock beside each package
+        run: |
+          cp framework-lock.json dist/managed/lock.json
+          for name in agentic governance lingua; do cp "dist/locks/$name.json" "dist/$name/lock.json"; done
+      - name: Verify the installed artifacts
+        env:
+          VC_TEST_BUNDLES: ${{ github.workspace }}/dist
+          VC_TEST_IFX: ${{ github.workspace }}/upstream/ifx
+        run: python tests/test_bundles.py
+      - name: Verify every distribution against its recorded lock
+        run: |
+          for name in managed agentic governance lingua; do
+            python tools/bundle.py --verify --output "dist/$name" --lock "dist/$name/lock.json"
+          done
+      - name: Record distribution digests
+        run: |
+          {
+            echo "## Distribution digests"
+            echo
+            echo "| Distribution | Package | Size (bytes) | SHA-256 |"
+            echo "|---|---|---|---|"
+            for f in dist/*/*.nupkg; do
+              name=$(basename "$(dirname "$f")")
+              size=$(stat -c %s "$f")
+              hash=$(sha256sum "$f" | cut -d' ' -f1)
+              echo "| $name | $(basename "$f") | $size | $hash |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: framework-distributions-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error

@@ -1,14 +1,14 @@
 ---
 title: vc.Framework
 tags: [framework, software-delivery]
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 
 # vc.Framework
 
 [![Framework integration smoke test](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml/badge.svg?branch=main)](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml)
 
-vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingua for delivering an application suite. The Framework CLI project version is **0.8.1**. The [baseline lock](framework-lock.json) records the exact source commits for the baseline below. The table shows the versions declared at those pinned commits. Upstream development versions can advance independently of this baseline.
+vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingua for delivering an application suite. The Framework CLI project version is **0.9.0**. The [baseline lock](framework-lock.json) records the exact source commits for the baseline below. The table shows the versions declared at those pinned commits. Upstream development versions can advance independently of this baseline. The CLI packages the full managed combination and selected single-capability distributions; see [the distribution contract](docs/bundles.md).
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
