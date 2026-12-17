@@ -303,7 +303,8 @@ class ManagedDistributionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             suite_id = load_json_value(result.stdout, "suiteId")
             runtime_home = workdir / "runtime"
-            runtime_home.mkdir()
+            # The protected runtime requires an owner-only host directory on POSIX.
+            runtime_home.mkdir(mode=0o700)
             grant = {"suiteId": suite_id, "root": str(suite.resolve()), "launch": "fixture@1",
                      "operators": {"agent/ceo": hashlib.sha256(b"fixture").hexdigest()}}
             (runtime_home / "grant.json").write_text(json.dumps(grant), encoding="utf-8")
