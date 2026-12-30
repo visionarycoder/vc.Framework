@@ -23,6 +23,12 @@ Framework 0.9.1 takes the Governance 0.8.1 maintenance fix for [GHSA-r5w3-c3gf-w
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
 3. [Exercise and qualify the development harness](docs/development-qualification.md) before dispatch. Discovery can begin at readiness. Design and implementation depend on a current, published ontology for the business domains in scope.
 
+## Proposed duplicate prevention
+
+The [shared requirements](docs/duplicate-code-prevention.md) describe how agents discover existing behavior before drafting and how the protected host checks each proposed change before writing it. The [deployment requirements](docs/code-reuse-deployment.md) cover managed distribution, vector storage, maintenance agents, baseline indexing and coordinated upgrades. The [acceptance criteria](docs/code-reuse-acceptance.md) define the evidence required for adoption across Codex, Hermes Agent, GitHub Copilot, Claude Code and OpenCode.
+
+The published baseline above does not provide these controls. The proposed specifications leave the current locks, CLI and suite installations unchanged.
+
 ## Agent startup
 
 Open the Framework repository or a pinned component checkout as the harness workspace. Startup guidance points to the repository's `AGENTS.md`, and component instructions apply at the revision in the lock.

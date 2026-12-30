@@ -73,6 +73,8 @@ The suite baseline pins the source revision of the upstream `vc.Ifx` library. Re
 
 ## Change the baseline
 
+For a future baseline that includes [duplicate prevention](duplicate-code-prevention.md), follow the [coordinated upgrade requirements](code-reuse-deployment.md#maintain-upgrade-and-retire). A suite must verify the implementing revisions, installed assets, actual deployment and current index. The review references in that proposal do not replace the adopted lock.
+
 For a Framework baseline refresh, update [framework-lock.json](../framework-lock.json) to the latest merged `main` revisions of vc.Governance, vc.Ifx, vc.Agentic, and vc.Lingua. Record exact commit SHAs, refresh the baseline versions in the [README](../README.md), and update any links that identify the current baseline. Run the [framework smoke test](smoke-testing.md) against the complete candidate lock before merging the update. When an upstream development-version change preserves the baseline, continue to use the versions declared at the existing pins.
 
 Each consuming suite decides when to adopt the verified baseline. Follow its approved [upgrade procedure](operations.md#upgrade-a-suite) to update the suite lock and Framework workflow revision together, preserve the rollback record, and requalify the changed runtime baseline before dispatch.

@@ -1,6 +1,7 @@
 ---
 title: Development harness qualification
 tags: [framework, development, qualification]
+last_updated: 2026-12-29
 ---
 
 # Development harness qualification
@@ -8,6 +9,8 @@ tags: [framework, development, qualification]
 Development qualification exercises the controls that govern work on a suite. Application release, deployment, and user acceptance each require their own evidence and decision.
 
 ## Run the complete diagnostic inventory
+
+The inventory below covers the published baseline through Q54. The proposed [duplicate prevention qualification](code-reuse-acceptance.md) retains those cases and adds Q55 through Q68, provider checks, independent index verification and ordered harness handoffs. A successful Q27 scan or a complete run of the existing diagnostics cannot qualify the additional controls.
 
 Use the [pinned source build](distribution.md) on a disposable development machine. Run from the Framework root under a separate test account. Do not expose production credentials or set `VC_RUNTIME_*`. Supply a new private output directory outside the checkouts.
 
