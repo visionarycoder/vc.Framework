@@ -34,7 +34,7 @@ python tools/bundle.py --checkouts upstream --output dist/managed
 Generate a selected dependency lock for the capabilities the suite needs, then bundle from that lock. The `bundles.yml` CI workflow builds all four distributions on every pull request and every push to main, verifies them, and records the digests in the job summary.
 
 ~~~powershell
-python tools/bundle.py --checkouts upstream --output dist/agentic --lock dist/locks/agentic.json --version 0.9.0-agentic.1
+python tools/bundle.py --checkouts upstream --output dist/agentic --lock dist/locks/agentic.json --version 0.9.1-agentic.1
 ~~~
 
 ## Bundle manifest

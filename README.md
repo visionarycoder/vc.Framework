@@ -8,14 +8,16 @@ last_updated: 2026-12-29
 
 [![Framework integration smoke test](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml/badge.svg?branch=main)](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml)
 
-vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingua for delivering an application suite. The Framework CLI project version is **0.9.0**. The [baseline lock](framework-lock.json) records the exact source commits for the baseline below. The table shows the versions declared at those pinned commits. Upstream development versions can advance independently of this baseline. The CLI packages the full managed combination and selected single-capability distributions; see [the distribution contract](docs/bundles.md).
+vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingua for delivering an application suite. The Framework CLI project version is **0.9.1**. The [baseline lock](framework-lock.json) records the exact source commits for the baseline below. The table shows the versions declared at those pinned commits. Upstream development versions can advance independently of this baseline. The CLI packages the full managed combination and selected single-capability distributions; see [the distribution contract](docs/bundles.md).
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/af4835243d89a468c661974c34260e9a386918e3) | 0.8.0 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/8722592d312dd57800b22d1d330e33aa46bd36ef) | 0.8.1 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
 | [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/0a7f2bab2ad65f67d3d42360030773776cba8256) | 0.4.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
 | [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/dfd745826fdb50d0517a3e0303e6d6746451577e) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
 | [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/da92fc6d61bc7704bce825f5b57d81700f065326) | 0.10.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
+
+Framework 0.9.1 takes the Governance 0.8.1 maintenance fix for [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h). The bundled validator uses YamlDotNet 18.1.2 and retains the existing 54-case qualification baseline.
 
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
