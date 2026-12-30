@@ -1,7 +1,7 @@
 ---
 title: Adopt vc.Framework in an application suite
 tags: [framework, adoption]
-last_updated: 2026-12-16
+last_updated: 2026-12-29
 ---
 
 # Adopt the framework in an application suite
@@ -72,6 +72,8 @@ Use Obsidian-style Markdown. After a content edit, update the document's front m
 The suite baseline pins the source revision of the upstream `vc.Ifx` library. Record its approved artifact version, source revision, and digest under the adopted [package and dependency standard](https://github.com/visionarycoder/vc.Governance/blob/af4835243d89a468c661974c34260e9a386918e3/docs/implementation-standards/verification-and-delivery/package-and-dependency-management.md) and EA technology decision. The suite-local Ifx Application Architect owns the suite's domain-neutral technical capabilities. Record which capabilities the suite adds and where consumers obtain the approved artifact for each capability. Apply the [IFX reuse workflow](https://github.com/visionarycoder/vc.Governance/blob/af4835243d89a468c661974c34260e9a386918e3/docs/software-delivery-governance/workflows/ifx-reuse-escalation.md) when a capability moves across component boundaries.
 
 ## Change the baseline
+
+For a future baseline that includes [duplicate prevention](duplicate-code-prevention.md), follow the [coordinated upgrade requirements](code-reuse-deployment.md#maintain-upgrade-and-retire). A suite must verify the implementing revisions, installed assets, actual deployment and current index. The review references in that proposal do not replace the adopted lock.
 
 For a Framework baseline refresh, update [framework-lock.json](../framework-lock.json) to the latest merged `main` revisions of vc.Governance, vc.Ifx, vc.Agentic, and vc.Lingua. Record exact commit SHAs, refresh the baseline versions in the [README](../README.md), and update any links that identify the current baseline. Run the [framework smoke test](smoke-testing.md) against the complete candidate lock before merging the update. When an upstream development-version change preserves the baseline, continue to use the versions declared at the existing pins.
 

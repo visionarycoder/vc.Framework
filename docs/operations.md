@@ -1,7 +1,7 @@
 ---
 title: Suite commands and evidence
 tags: [framework, adoption]
-last_updated: 2026-12-16
+last_updated: 2026-12-29
 ---
 
 # Suite commands and evidence
@@ -89,6 +89,8 @@ Exit 0 indicates command success. Invalid requests or failed checks return nonze
 
 ## Provision and run services
 
+The commands below describe the current host. A future release with mandatory duplicate prevention must also [provision the index and maintenance assignments](code-reuse-deployment.md#provision-the-stopped-deployment) and [verify coverage before development](code-reuse-deployment.md#build-and-qualify-the-first-generation). Successful provisioning alone cannot authorize a managed source change.
+
 Use `upstream/agentic/runtime/service.md` for the launch format. Keep the launch and credentials outside every checkout. The CEO invokes `vc framework provision` against the approved `launch.json`. Inspect the stopped host, reconcile the Scribe handoff and register the discovery work before qualification. Provisioning can be repeated with identical inputs. A changed grant requires a controlled handoff.
 
 After qualification and PM readiness, the CEO issues `vc framework start`. Start the three loops in separate protected processes, each with **its own** operator credential. Run the supervisor and auditor independently of the PM so they can detect a stalled dispatcher.
@@ -165,6 +167,8 @@ The scheduled drift check limits how long a superseded baseline persists undetec
 Register each adopted suite in `DRIFT_SUITES`; an unregistered suite is not covered by the schedule. `validate` pairs its pin-mismatch error with the machine-readable `drift` result, so watchers and CI can branch on it without parsing prose. A drift finding fails `validate` until the [upgrade](#upgrade-a-suite) is applied or the CEO records a different direction; that procedure pauses dispatch and preserves the recovery point. Run `validate` on demand at any time — it is read-only and deterministic. The weekly check is the detection backstop, not a substitute for the qualification obligations above.
 
 ## Upgrade a suite
+
+For a future deployment with duplicate prevention, apply the [additional upgrade and rollback checks](code-reuse-deployment.md#maintain-upgrade-and-retire). The suite lock comparison alone cannot detect changed model weights, vector profiles or deployment permissions.
 
 Install the candidate side by side. Follow [adoption and recovery](adoption.md) and run `vc framework upgrade --json` with the candidate. The operator authenticates the external decision, checks compatibility, pauses dispatch, reconciles effects and retains the recovery point. Supply a protected JSON file containing the preview's exact `suiteId`, `from` and `to` fields plus `decision` such as `decision/upgrade@3`. The tool checks the binding. Authenticating the decision and verifying authority remain operator responsibilities.
 

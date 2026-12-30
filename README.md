@@ -1,7 +1,7 @@
 ---
 title: vc.Framework
 tags: [framework, software-delivery]
-last_updated: 2026-12-17
+last_updated: 2026-12-29
 ---
 
 # vc.Framework
@@ -20,6 +20,12 @@ vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingu
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
 3. [Exercise and qualify the development harness](docs/development-qualification.md) before dispatch. Discovery can begin at readiness. Design and implementation depend on a current, published ontology for the business domains in scope.
+
+## Proposed duplicate prevention
+
+The [shared requirements](docs/duplicate-code-prevention.md) describe how agents discover existing behavior before drafting and how the protected host checks each proposed change before writing it. The [deployment requirements](docs/code-reuse-deployment.md) cover managed distribution, vector storage, maintenance agents, baseline indexing and coordinated upgrades. The [acceptance criteria](docs/code-reuse-acceptance.md) define the evidence required for adoption across Codex, Hermes Agent, GitHub Copilot, Claude Code and OpenCode.
+
+The published baseline above does not provide these controls. The proposed specifications leave the current locks, CLI and suite installations unchanged.
 
 ## Agent startup
 

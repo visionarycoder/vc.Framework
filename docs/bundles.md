@@ -1,7 +1,7 @@
 ---
 title: Selective framework distributions
 tags: [framework, distribution]
-last_updated: 2026-12-17
+last_updated: 2026-12-29
 ---
 
 # Selective framework distributions
@@ -60,5 +60,7 @@ Every package contains `bundle-manifest.json` at the tool root. The manifest rec
 Building fails before packing when a selected module guide or the module catalog is absent. A protected runtime starts only from the managed distribution; starting it from a selected distribution fails with the published managed-configuration error.
 
 ## Installed-artifact tests
+
+The proposed [duplicate prevention release](code-reuse-deployment.md#compatibility-and-release-authority) requires additional assets in a future managed distribution, including the complete language binding. The current managed layout and selected distributions do not qualify for that capability. See the additional [installation checks](code-reuse-acceptance.md#distribution-and-provisioning).
 
 `tests/test_bundles.py` runs the installed-artifact checks. Set `VC_TEST_BUNDLES` to the directory holding the built distributions: `managed`, `agentic`, `governance`, and `lingua`, each with its package, SHA256SUMS, and recorded `lock.json`. Set `VC_TEST_IFX` to an Ifx checkout for the selected-package consumption check. The tests adopt, hydrate, and verify each distribution from an empty directory, confirm that unselected siblings are unavailable, run the Governance check with its own inputs, exercise the protected startup path, export and conform a Lingua message, and restore the selected Ifx packages without the main package providers.

@@ -1,7 +1,7 @@
 ---
 title: Framework agent instructions
 tags: [framework, agent-instructions]
-last_updated: 2026-12-15
+last_updated: 2026-12-29
 ---
 
 # Agent instructions
@@ -11,6 +11,7 @@ last_updated: 2026-12-15
 - Read the [framework overview](README.md) for component responsibilities and the [adoption guide](docs/adoption.md) for suite setup.
 - Use [framework-lock.json](framework-lock.json) to find exact component revisions. Read each component's own agent instructions at its pinned revision.
 - For a baseline refresh, follow [Change the baseline](docs/adoption.md#change-the-baseline) and run the [integration smoke test](docs/smoke-testing.md).
+- For the proposed [duplicate prevention capability](docs/duplicate-code-prevention.md), distinguish [reviewed specifications](docs/code-reuse-deployment.md#compatibility-and-release-authority) from installed controls. A suite requiring these controls must hold affected implementation until it has current [deployment evidence](docs/code-reuse-acceptance.md).
 
 ## Repository scope
 
