@@ -1,10 +1,11 @@
 ---
-title: vc.Framework Gemini CLI entry point
+title: Gemini CLI instructions
+tags: [framework, agent-instructions]
 document-type: index
 repository: vc.Framework
-updated: "2026-12-15"
+updated: "2027-01-02"
 ---
 
-# vc.Framework instructions
+# Gemini CLI instructions
 
 @AGENTS.md

@@ -1,27 +1,33 @@
 ---
 title: vc.Framework
 tags: [framework, software-delivery]
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 ---
 
 # vc.Framework
 
 [![Framework integration smoke test](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml/badge.svg?branch=main)](https://github.com/visionarycoder/vc.Framework/actions/workflows/smoke.yml)
 
-vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingua for delivering an application suite. The Framework CLI project version is **0.9.1**. The [baseline lock](framework-lock.json) records the exact source commits for the baseline below. The table shows the versions declared at those pinned commits. Upstream development versions can advance independently of this baseline. The CLI packages the full managed combination and selected single-capability distributions; see [the distribution contract](docs/bundles.md).
+vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingua for delivering an application suite. The Framework CLI project version is **0.9.2**. The [baseline lock](framework-lock.json) records the exact source commits for the baseline below. The table shows the versions declared at those pinned commits. Upstream development versions can advance independently of this baseline. The CLI packages the full managed combination and selected single-capability distributions; see [the distribution contract](docs/bundles.md).
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/713190991870bfa00b3df36b485a1f37e172d19b) | 0.9.1 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/2a320180c5477c04007ca2dc1e8ceb926d07631e) | 0.5.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
-| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/12eba0226c5d5a21015823ccf81cf60060fd43c2) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
-| [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/034030162263b8f83e0c8f2d9ccd66f0eaf3f42a) | 0.12.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/3fc4679d9a53392ebd49cbc0f3723aa8cca03486) | 0.9.2 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/22b64f91c6688a71615e25fb0373d97c9a651be8) | 0.5.1 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/7e007955499aff1fc819aee2caacaaef676f0d09) | 0.7.1 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
+| [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/429aa36f35ebbf327f3f95a0641eca9460d6640a) | 0.12.1 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
+
+> [!warning] Upgrading typed component responses
+> Ifx 0.7.0 made `ComponentResponse<T>` abstract. In 0.7.1 the constructor remains protected. Replace direct construction with a provider-defined response and rebuild callers. See the [Ifx contract guidance](docs/adoption.md#resolve-the-two-ifx-layers).
 
 This baseline includes the [client project layout](docs/adoption.md#client-project-layout) and the read-only Agentic placement check. The Governance Validator retains the YamlDotNet 18.1.2 [security fix](https://github.com/advisories/GHSA-r5w3-c3gf-w53h).
 
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
 3. [Exercise and qualify the development harness](docs/development-qualification.md) before dispatch. Discovery can begin at readiness. Design and implementation depend on a current, published ontology for the business domains in scope.
+
+> [!tip] Documentation
+> Start with the [topic index](docs/index.md) or browse the [table of contents](docs/toc.md).
 
 ## Proposed duplicate prevention
 

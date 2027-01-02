@@ -1,12 +1,12 @@
 ---
 title: Cross-cutting concerns in system design
 tags: [framework, adoption, architecture, utilities]
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 ---
 
 # Cross-cutting concerns in system design
 
-Use this note during volatility-based decomposition (VBD). It applies the [adopted Util standard](https://github.com/visionarycoder/vc.Governance/blob/713190991870bfa00b3df36b485a1f37e172d19b/docs/implementation-standards/architecture/util-components.md) and [volatility analysis](https://github.com/visionarycoder/vc.Governance/blob/713190991870bfa00b3df36b485a1f37e172d19b/docs/the-method/system-design/volatility-analysis.md) to a component review.
+Use this note during volatility-based decomposition (VBD). It applies the [adopted Util standard](https://github.com/visionarycoder/vc.Governance/blob/3fc4679d9a53392ebd49cbc0f3723aa8cca03486/docs/implementation-standards/architecture/util-components.md) and [volatility analysis](https://github.com/visionarycoder/vc.Governance/blob/3fc4679d9a53392ebd49cbc0f3723aa8cca03486/docs/the-method/system-design/volatility-analysis.md) to a component review.
 
 ## Identify what changes
 
@@ -38,3 +38,5 @@ The workflow owner determines which shipment needs intervention, who may acknowl
 5. Record the business owner, technical dependency, authoritative record and failure test in the suite decision record.
 
 Return to the [adoption guide](adoption.md#resolve-the-two-ifx-layers) for the distinction between upstream Ifx and suite-local capabilities.
+
+[Topic index](index.md) · [Table of contents](toc.md)

@@ -1,7 +1,7 @@
 ---
 title: Selective framework distributions
 tags: [framework, distribution]
-last_updated: 2026-12-29
+last_updated: 2027-01-02
 ---
 
 # Selective framework distributions
@@ -34,7 +34,7 @@ python tools/bundle.py --checkouts upstream --output dist/managed
 Generate a selected dependency lock for the capabilities the suite needs, then bundle from that lock. The `bundles.yml` CI workflow builds all four distributions on every pull request and every push to main, verifies them, and records the digests in the job summary.
 
 ~~~powershell
-python tools/bundle.py --checkouts upstream --output dist/agentic --lock dist/locks/agentic.json --version 0.9.1-agentic.1
+python tools/bundle.py --checkouts upstream --output dist/agentic --lock dist/locks/agentic.json --version 0.9.2-agentic.1
 ~~~
 
 ## Bundle manifest
@@ -64,3 +64,5 @@ Building fails before packing when a selected module guide or the module catalog
 The proposed [duplicate prevention release](code-reuse-deployment.md#compatibility-and-release-authority) requires additional assets in a future managed distribution, including the complete language binding. The current managed layout and selected distributions do not qualify for that capability. See the additional [installation checks](code-reuse-acceptance.md#distribution-and-provisioning).
 
 `tests/test_bundles.py` runs the installed-artifact checks. Set `VC_TEST_BUNDLES` to the directory holding the built distributions: `managed`, `agentic`, `governance`, and `lingua`, each with its package, SHA256SUMS, and recorded `lock.json`. Set `VC_TEST_IFX` to an Ifx checkout for the selected-package consumption check. The tests adopt, hydrate, and verify each distribution from an empty directory, confirm that unselected siblings are unavailable, run the Governance check with its own inputs, exercise the protected startup path, export and conform a Lingua message, and restore the selected Ifx packages without the main package providers.
+
+[Topic index](index.md) · [Table of contents](toc.md)

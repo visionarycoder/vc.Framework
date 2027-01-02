@@ -1,10 +1,10 @@
 ---
 title: Framework agent instructions
 tags: [framework, agent-instructions]
-last_updated: 2026-12-29
+last_updated: 2027-01-02
 ---
 
-# Agent instructions
+# Framework agent instructions
 
 ## Start here
 
@@ -15,7 +15,7 @@ last_updated: 2026-12-29
 
 ## Repository scope
 
-Start with [the framework overview](README.md) and [suite adoption](docs/adoption.md). This repository owns the cross-repository integration baseline and its verification. When updating Markdown, follow the [document authoring guidance](docs/adoption.md#author-documents) and the ecosystem [Simplified Technical English writing standard](https://github.com/visionarycoder/vc.Lingua/blob/main/docs/writing-standard.md); ambiguous terms are locked in the [locked-term dictionary](https://github.com/visionarycoder/vc.Lingua/blob/main/docs/locked-terms.md). Use [framework-lock.json](framework-lock.json) to identify the exact adopted revisions.
+Start with [the framework overview](README.md) and [suite adoption](docs/adoption.md). This repository owns the cross-repository integration baseline and its verification. When updating Markdown, follow the [document authoring guidance](docs/adoption.md#author-documents) and the ecosystem [Simplified Technical English writing standard](https://github.com/visionarycoder/vc.Lingua/blob/429aa36f35ebbf327f3f95a0641eca9460d6640a/docs/writing-standard.md); ambiguous terms are locked in the [locked-term dictionary](https://github.com/visionarycoder/vc.Lingua/blob/429aa36f35ebbf327f3f95a0641eca9460d6640a/docs/locked-terms.md). Use [framework-lock.json](framework-lock.json) to identify the exact adopted revisions.
 
 Use vc.Governance for normative rules, vc.Agentic for agent procedures, the operator runtime and adapters, vc.Ifx for implementation APIs, and vc.Lingua for agent communication language. Changes to each belong with its owning repository. Follow the [baseline update procedure](docs/adoption.md#change-the-baseline) after a shared repository change merges.
 
