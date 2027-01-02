@@ -93,7 +93,7 @@ The commands below describe the current host. A future release with mandatory du
 
 Use `upstream/agentic/runtime/service.md` for the launch format. Keep the launch and credentials outside every checkout. The CEO invokes `vc framework provision` against the approved `launch.json`. Inspect the stopped host, reconcile the Scribe handoff and register the discovery work before qualification. Provisioning can be repeated with identical inputs. A changed grant requires a controlled handoff.
 
-After qualification and PM readiness, the CEO issues `vc framework start`. Start the three loops in separate protected processes, each with **its own** operator credential. Run the supervisor and auditor independently of the PM so they can detect a stalled dispatcher.
+The CEO can issue `vc framework start` before development qualification. Check `vc framework host readiness` separately. Dispatch still requires current qualification and PM readiness. Start the three loops in separate protected processes, each with **its own** operator credential. Run the supervisor and auditor independently of the PM so they can detect a stalled dispatcher.
 
 ~~~powershell
 vc framework serve --role supervisor

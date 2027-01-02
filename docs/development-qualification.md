@@ -1,7 +1,7 @@
 ---
 title: Development harness qualification
 tags: [framework, development, qualification]
-last_updated: 2026-12-29
+last_updated: 2027-01-01
 ---
 
 # Development harness qualification
@@ -10,7 +10,7 @@ Development qualification exercises the controls that govern work on a suite. Ap
 
 ## Run the complete diagnostic inventory
 
-The inventory below covers the published baseline through Q54. The proposed [duplicate prevention qualification](code-reuse-acceptance.md) retains those cases and adds Q55 through Q68, provider checks, independent index verification and ordered harness handoffs. A successful Q27 scan or a complete run of the existing diagnostics cannot qualify the additional controls.
+The adopted inventory contains 68 cases. The source driver runs diagnostics for Q01 through Q54. For Q55 through Q68 it reports `blocked` and `exercised=false` for each case. These cases require [duplicate prevention deployment evidence](code-reuse-acceptance.md), including provider checks, independent index verification and ordered harness handoffs. A complete source run returns a nonzero status. A successful Q27 scan cannot qualify the additional controls.
 
 Use the [pinned source build](distribution.md) on a disposable development machine. Run from the Framework root under a separate test account. Do not expose production credentials or set `VC_RUNTIME_*`. Supply a new private output directory outside the checkouts.
 
@@ -27,6 +27,7 @@ The driver reads the adopted onboarding table and rejects missing or duplicate r
 | Q16–Q18, Q41–Q44, Q47–Q49 | Registry, planning, integration, closure, deployment and client boundaries |
 | Q19–Q20, Q22, Q30, Q45–Q46, Q50–Q53 | Scribe, journal conflicts, authority, publication and reconstruction |
 | Q26–Q29, Q31–Q32 | Plan reuse, debt, extraction and contract publication |
+| Q55–Q68 | Blocked pending independent duplicate prevention deployment evidence |
 
 Q10 proves integration completion and promotion against the exact independently verified release artifact bytes. It denies missing or changed bytes even when the original candidate receipt still matches. The installed host supplies authenticated observer identity, authorized external promotion and destination readback.
 

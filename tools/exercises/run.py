@@ -18,6 +18,7 @@ sys.path.insert(0, str(root / "tools"))
 from smoke import COMPONENTS, verify_checkout
 
 groups = {
+    "code_reuse": list(range(55, 69)),
     "integrity": [*range(1, 13), 21, 54],
     "lifecycle": [13, 14, 15, 23, 24, 25, *range(33, 41)],
     "project": [16, 17, 18, *range(41, 45), 47, 48, 49],
@@ -46,7 +47,13 @@ def probe(request, cases):
           and all(task[k] == row[k] for k in ("action", "expected")), "Wrong execution or adopted task")
     number = int(key[1:])
     group = next(name for name, ids in groups.items() if number in ids)
-    effects = import_module(group).run(number)
+    if group == "code_reuse":
+        # A source checkout cannot attest to controls on the deployed harness.
+        effects = dict(exercised=False, requirement=row["action"],
+                       gaps=[f"{key} requires independent deployment evidence for duplicate prevention. "
+                             "See docs/code-reuse-acceptance.md."])
+    else:
+        effects = import_module(group).run(number)
     check(isinstance(effects, dict) and effects and isinstance(effects.get("gaps", []), list),
           f"{key} returned invalid observations")
     return dict(id=key, executionId=request["executionId"], baselineSha256=task["baselineSha256"],

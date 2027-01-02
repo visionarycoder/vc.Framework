@@ -314,16 +314,21 @@ class ManagedDistributionTests(unittest.TestCase):
                              cwd=workdir, extra_env=environment)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(load_json_value(result.stdout, "state"), "stopped")
-            # The suite has no launch record, so the protected runtime refuses to start.
+            # CEO lifecycle access is independent of development readiness.
             result = run_cli(self.tool / "tools" / "framework.py",
                              ["start", "--suite", str(suite), "--json"],
+                             cwd=workdir, extra_env=environment)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(load_json_value(result.stdout, "state"), "running")
+            result = run_cli(self.tool / "tools" / "framework.py",
+                             ["host", "readiness", "--suite", str(suite), "--json"],
                              cwd=workdir, extra_env=environment)
             self.assertNotEqual(result.returncode, 0)
             result = run_cli(self.tool / "tools" / "framework.py",
                              ["status", "--suite", str(suite), "--json"],
                              cwd=workdir, extra_env=environment)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(load_json_value(result.stdout, "state"), "stopped")
+            self.assertEqual(load_json_value(result.stdout, "state"), "running")
             environment["VC_RUNTIME_TOKEN"] = "wrong"
             result = run_cli(self.tool / "tools" / "framework.py",
                              ["status", "--suite", str(suite), "--json"],
