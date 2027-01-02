@@ -360,8 +360,10 @@ class Adoption(unittest.TestCase):
         (home / "grant.json").write_text(json.dumps(grant), encoding="utf-8")
         self.env.update(VC_RUNTIME_HOME=str(home), VC_RUNTIME_TOKEN="fixture")
         self.assertEqual(self.invoke("host", "init")["state"], "stopped")
-        self.invoke("start", ok=False)
-        self.assertEqual(self.invoke("status")["state"], "stopped")
+        self.assertEqual(self.invoke("start")["state"], "running")
+        self.invoke("host", "readiness", ok=False)
+        self.assertEqual(self.invoke("status")["state"], "running")
+        self.assertEqual(self.invoke("stop")["state"], "stopped")
         self.env["VC_RUNTIME_TOKEN"] = "wrong"
         self.invoke("status", ok=False)
 

@@ -6,7 +6,7 @@ last_updated: 2027-01-01
 
 # Cross-cutting concerns in system design
 
-Use this note during volatility-based decomposition (VBD). It applies the [adopted Util standard](https://github.com/visionarycoder/vc.Governance/blob/8722592d312dd57800b22d1d330e33aa46bd36ef/docs/implementation-standards/architecture/util-components.md) and [volatility analysis](https://github.com/visionarycoder/vc.Governance/blob/8722592d312dd57800b22d1d330e33aa46bd36ef/docs/the-method/system-design/volatility-analysis.md) to a component review.
+Use this note during volatility-based decomposition (VBD). It applies the [adopted Util standard](https://github.com/visionarycoder/vc.Governance/blob/713190991870bfa00b3df36b485a1f37e172d19b/docs/implementation-standards/architecture/util-components.md) and [volatility analysis](https://github.com/visionarycoder/vc.Governance/blob/713190991870bfa00b3df36b485a1f37e172d19b/docs/the-method/system-design/volatility-analysis.md) to a component review.
 
 ## Identify what changes
 

@@ -1,7 +1,7 @@
 ---
 title: Build vc.Framework from pinned sources
 tags: [framework, distribution]
-last_updated: 2026-12-29
+last_updated: 2027-01-01
 ---
 
 # Build vc.Framework from pinned sources
@@ -33,11 +33,11 @@ The CLI also packages selected distributions: an Agentic module distribution, a 
 The adopted Governance release packages the `vc-governance-validator` command as the `vc.Governance.Validator` .NET tool. Obtain the `governance-validator-tool` artifact from the successful CI run for the adopted Governance commit. Extract its package to a local feed. Create a tool manifest with `dotnet new tool-manifest` if the consuming repository needs one. This example uses the Governance tool version declared at the commit in this Framework baseline. For another adopted baseline, use the tool version declared at its Governance pin.
 
 ~~~powershell
-dotnet tool install vc.Governance.Validator --version 0.4.0 --add-source 'C:\Packages'
+dotnet tool install vc.Governance.Validator --version 0.9.1 --add-source 'C:\Packages'
 dotnet tool run vc-governance-validator -- --help
 ~~~
 
-The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/8722592d312dd57800b22d1d330e33aa46bd36ef/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
+The command targets .NET 8 and validates repository documentation, Logical Software Integrity manifests, and delivery records. Follow the [Governance tool and restore instructions](https://github.com/visionarycoder/vc.Governance/blob/713190991870bfa00b3df36b485a1f37e172d19b/tools/TOOLS.md#install-the-validator-tool) when aligning a suite with a different pinned version.
 
 ## Protected deployment
 

@@ -65,6 +65,19 @@ class Exercises(unittest.TestCase):
         self.assertEqual(effects["assigned"], 3)
         self.assertEqual(effects["dispatch"], "queued")
 
+    def test_code_reuse_requires_deployment_evidence(self):
+        for number in range(55, 69):
+            key = f"Q{number}"
+            with self.subTest(case=key):
+                request = self.request(key)
+                result = self.invoke("--driver", request=request)
+                self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+                trace = json.loads(result.stdout)
+                self.assertEqual((trace["id"], trace["state"]), (key, "blocked"))
+                self.assertIs(trace["effects"]["exercised"], False)
+                self.assertEqual(trace["effects"]["requirement"], request["task"]["action"])
+                self.assertIn(key, trace["effects"]["gaps"][0])
+
     def test_rejects_credentials_and_changed_or_unknown_cases(self):
         request = self.request("Q19")
         blocked = self.invoke("--driver", request=request, VC_RUNTIME_TOKEN="private-fixture")

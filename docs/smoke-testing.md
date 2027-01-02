@@ -1,14 +1,14 @@
 ---
 title: Framework and application smoke testing
 tags: [framework, smoke-testing, verification]
-last_updated: 2026-12-16
+last_updated: 2027-01-01
 ---
 
 # Smoke testing
 
 ## Framework integration
 
-Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/dfd745826fdb50d0517a3e0303e6d6746451577e/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json). The `lingua` pin records the vc.Lingua agent communication language specification; the manifest validation checks its revision, and the smoke run builds nothing from it.
+Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/12eba0226c5d5a21015823ccf81cf60060fd43c2/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json). The `lingua` pin records the vc.Lingua agent communication language specification; the manifest validation checks its revision, and the smoke run builds nothing from it.
 
 From the framework checkout:
 

@@ -1,7 +1,7 @@
 ---
 title: vc.Framework
 tags: [framework, software-delivery]
-last_updated: 2026-12-29
+last_updated: 2027-01-01
 ---
 
 # vc.Framework
@@ -12,12 +12,12 @@ vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingu
 
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
-| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/8722592d312dd57800b22d1d330e33aa46bd36ef) | 0.8.1 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/0a7f2bab2ad65f67d3d42360030773776cba8256) | 0.4.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
-| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/dfd745826fdb50d0517a3e0303e6d6746451577e) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
-| [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/da92fc6d61bc7704bce825f5b57d81700f065326) | 0.10.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
+| [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/713190991870bfa00b3df36b485a1f37e172d19b) | 0.9.1 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/2a320180c5477c04007ca2dc1e8ceb926d07631e) | 0.5.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/12eba0226c5d5a21015823ccf81cf60060fd43c2) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
+| [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/034030162263b8f83e0c8f2d9ccd66f0eaf3f42a) | 0.12.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
 
-Framework 0.9.1 takes the Governance 0.8.1 maintenance fix for [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h). The bundled validator uses YamlDotNet 18.1.2 and retains the existing 54-case qualification baseline.
+This baseline includes the [client project layout](docs/adoption.md#client-project-layout) and the read-only Agentic placement check. The Governance Validator retains the YamlDotNet 18.1.2 [security fix](https://github.com/advisories/GHSA-r5w3-c3gf-w53h).
 
 1. [Build and verify the pinned sources](docs/distribution.md).
 2. [Adopt the baseline](docs/adoption.md) and [initialize the suite and provision its host](docs/operations.md).
