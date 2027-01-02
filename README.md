@@ -13,7 +13,7 @@ vc.Framework defines a tested combination of Governance, Agentic, Ifx, and Lingu
 | Repository | Baseline version | Responsibility |
 | --- | --- | --- |
 | [vc.Governance](https://github.com/visionarycoder/vc.Governance/tree/713190991870bfa00b3df36b485a1f37e172d19b) | 0.9.1 | Delivery policy, ontology and approval requirements, and the standalone Governance Validator tool |
-| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/f1c7abedc88567fb4605546bccaa276d15a34b26) | 0.5.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
+| [vc.Agentic](https://github.com/visionarycoder/vc.Agentic/tree/2a320180c5477c04007ca2dc1e8ceb926d07631e) | 0.5.0 | Agent procedures, the protected operator runtime, Scribe and delivery adapters, and qualification tooling |
 | [vc.Ifx](https://github.com/visionarycoder/vc.Ifx/tree/12eba0226c5d5a21015823ccf81cf60060fd43c2) | 0.6.0 | .NET runtime APIs, SQLite storage, Roslyn tooling, and ASP.NET Core and .NET MAUI exception handling |
 | [vc.Lingua](https://github.com/visionarycoder/vc.Lingua/tree/034030162263b8f83e0c8f2d9ccd66f0eaf3f42a) | 0.12.0 | Deterministic agent communication language: the Lingua v1 specification, grammar, Software and industry ontologies, and Human and Wire lexicons |
 
