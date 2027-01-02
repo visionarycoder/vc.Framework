@@ -1,7 +1,7 @@
 ---
 title: Adopt vc.Framework in an application suite
 tags: [framework, adoption]
-last_updated: 2026-12-29
+last_updated: 2027-01-01
 ---
 
 # Adopt the framework in an application suite
@@ -68,6 +68,8 @@ Use Obsidian-style Markdown. After a content edit, update the document's front m
 > Every System Design includes Mermaid diagrams of its component boundaries and interactions. Every activity diagram uses a Mermaid flowchart. Follow the adopted [System Design guidance](https://github.com/visionarycoder/vc.Governance/blob/8722592d312dd57800b22d1d330e33aa46bd36ef/docs/the-method/system-design/system-design.md#diagramming) and [activity diagram standard](https://github.com/visionarycoder/vc.Governance/blob/8722592d312dd57800b22d1d330e33aa46bd36ef/docs/implementation-standards/verification-and-delivery/documentation-standards.md#activity-diagrams).
 
 ## Resolve the two Ifx layers
+
+During architecture review, use [Cross-cutting concerns](cross-cutting-concerns.md) to separate shared technical capabilities from business decisions and authoritative records.
 
 The suite baseline pins the source revision of the upstream `vc.Ifx` library. Record its approved artifact version, source revision, and digest under the adopted [package and dependency standard](https://github.com/visionarycoder/vc.Governance/blob/8722592d312dd57800b22d1d330e33aa46bd36ef/docs/implementation-standards/verification-and-delivery/package-and-dependency-management.md) and EA technology decision. The suite-local Ifx Application Architect owns the suite's domain-neutral technical capabilities. Record which capabilities the suite adds and where consumers obtain the approved artifact for each capability. Apply the [IFX reuse workflow](https://github.com/visionarycoder/vc.Governance/blob/8722592d312dd57800b22d1d330e33aa46bd36ef/docs/software-delivery-governance/workflows/ifx-reuse-escalation.md) when a capability moves across component boundaries.
 
