@@ -1,7 +1,7 @@
 ---
 title: Install and upgrade managed duplicate prevention
 tags: [framework, requirements, distribution, operations, reuse]
-last_updated: 2026-12-29
+last_updated: 2027-01-02
 status: proposed
 ---
 
@@ -105,3 +105,8 @@ Publish restricted health evidence for observed and expected positions, pending 
 For an approved [uninstall](operations.md#uninstall-a-suite), stop new work, settle outstanding effects, revoke host and adapter access, stop assignments, retain the final manifest and audit receipts, and remove only authorized resources for the named suite. Do not remove shared model assets or another partition's records. Require the applicable retention decision and verify that no live reader or retained evidence depends on derived data before purging it. Record the final disposition of each resource. A suite that still requires the control cannot resume implementation without a qualified replacement.
 
 See [deployment acceptance](code-reuse-acceptance.md) for the controlled fixtures and release decision.
+
+> [!note] Revision scope
+> Component links in this proposal identify the specifications reviewed at the time. Use the [current baseline](../framework-lock.json) to select source for a build.
+
+[Topic index](index.md) · [Table of contents](toc.md)

@@ -1,7 +1,7 @@
 ---
 title: Shared duplicate code prevention
 tags: [framework, requirements, reuse, verification]
-last_updated: 2026-12-29
+last_updated: 2027-01-02
 status: proposed
 ---
 
@@ -218,3 +218,8 @@ The independent team must freeze inputs, expected symbol IDs, candidate sets, de
 2. Stage the artifacts, provision the host and initialize the maintenance assignments under DCP-35 through DCP-37. Build and reconcile the initial index in read-only mode. Review existing findings and record debt.
 3. Qualify each deployed adapter and mode, write isolation, concurrent operation, recovery and independent verification against the same baseline.
 4. Enable managed writes only after qualification. If a required control fails, retain discovery access and suspend affected writes until evidence is current again.
+
+> [!note] Revision scope
+> Component links in this proposal identify the specifications reviewed at the time. Use the [current baseline](../framework-lock.json) to select source for a build.
+
+[Topic index](index.md) · [Table of contents](toc.md)

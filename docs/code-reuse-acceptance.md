@@ -1,7 +1,7 @@
 ---
 title: Managed duplicate prevention deployment acceptance
 tags: [framework, requirements, qualification, verification, reuse]
-last_updated: 2026-12-29
+last_updated: 2027-01-02
 status: proposed
 ---
 
@@ -72,3 +72,8 @@ Reset the fixture before each independent variant. Treat the values below as tes
 Record suite, release, configuration, harness build and mode, ordered actors, test identity, variant, trusted clock, input digests, ordered events, expected and observed decisions, state before and after, effect counts and protected receipt references. Preserve failed runs. A test passes only when all expected observations match, including denials and zero effects. Missing, contradictory, stale or unobserved evidence fails the affected scope.
 
 Require every mandatory case and variant, zero unauthorized writes, zero unresolved coverage discrepancies, zero unexpected duplicate effects and all preapproved quality and capacity bounds. For model evaluation require every mandatory positive and negative decision on the frozen corpus. Measure each class against its own approved limits. Never compensate for a missed mandatory case with an aggregate score. Freeze the report digest before independent decisions. Reopen affected evidence on drift. A passing matrix still requires the [operator and PM decisions](code-reuse-deployment.md#build-and-qualify-the-first-generation).
+
+> [!note] Revision scope
+> Component links in this proposal identify the specifications reviewed at the time. Use the [current baseline](../framework-lock.json) to select source for a build.
+
+[Topic index](index.md) · [Table of contents](toc.md)

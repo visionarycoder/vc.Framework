@@ -1,14 +1,14 @@
 ---
-title: Framework and application smoke testing
+title: Smoke testing
 tags: [framework, smoke-testing, verification]
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 ---
 
 # Smoke testing
 
 ## Framework integration
 
-Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/12eba0226c5d5a21015823ccf81cf60060fd43c2/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json). The `lingua` pin records the vc.Lingua agent communication language specification; the manifest validation checks its revision, and the smoke run builds nothing from it.
+Install Git, Python 3.10 or later, PowerShell 7, the .NET 8 and .NET 10 runtimes, and the SDK selected by [vc.Ifx's global.json](https://github.com/visionarycoder/vc.Ifx/blob/7e007955499aff1fc819aee2caacaaef676f0d09/global.json). Create clean checkouts named `governance`, `ifx`, and `agentic` under a common directory, at the exact commits in [framework-lock.json](../framework-lock.json). The `lingua` pin records the vc.Lingua agent communication language specification; the manifest validation checks its revision, and the smoke run builds nothing from it.
 
 From the framework checkout:
 
@@ -58,3 +58,5 @@ The Test Architect specifies the cases and pass criteria. An independent Test De
 4. Capture candidate identity, configuration, cases, and observed results. Return nonzero on failure and clean up the environment.
 
 Run this check during development before broader integration tests. Release acceptance, UAT, and deployed-harness qualification follow the adopted Governance gates. Each implementing application suite supplies its own smoke command and evidence.
+
+[Topic index](index.md) · [Table of contents](toc.md)

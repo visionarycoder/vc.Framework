@@ -1,7 +1,7 @@
 ---
 title: Development harness qualification
 tags: [framework, development, qualification]
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 ---
 
 # Development harness qualification
@@ -72,3 +72,5 @@ python tools/framework.py host readiness --suite PATH --json
 ~~~
 
 A nonzero exit blocks readiness. Retain the decision digest and generation from a successful check. Recheck before dispatch and after any baseline change. The `ready` gate permits registered discovery and scheduling. Verify `design` for the published ontology prerequisite before dependent design work. Implementation requires `planned`. See [host dispatch](operations.md#provision-and-run-services) for the gate checks.
+
+[Topic index](index.md) · [Table of contents](toc.md)

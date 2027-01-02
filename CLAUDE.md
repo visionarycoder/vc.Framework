@@ -1,10 +1,11 @@
 ---
-title: vc.Framework Claude Code entry point
+title: Claude Code instructions
+tags: [framework, agent-instructions]
 document-type: index
 repository: vc.Framework
-updated: "2026-12-15"
+updated: "2027-01-02"
 ---
 
-# vc.Framework instructions
+# Claude Code instructions
 
 @AGENTS.md

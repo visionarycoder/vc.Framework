@@ -19,7 +19,7 @@ RULES = {
     "ifx.roslyn.code-fixes": ("ifx", (), ("vc.Ifx.Roslyn.CodeFixes",)),
     "lingua.export": ("lingua", (), ()),
 }
-PACKAGE_VERSION = "0.6.0"
+PACKAGE_VERSION = "0.7.1"
 SETTINGS = {"modules": "agentic.module", "ontologies": "lingua.export", "profiles": "lingua.export"}
 MODULE_ID = r"[a-z][a-z0-9-]*"
 ONTOLOGY_ID = r"Ont(?:\.[A-Za-z][A-Za-z0-9]*)+\.v[0-9]+"
